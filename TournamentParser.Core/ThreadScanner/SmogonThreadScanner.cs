@@ -681,7 +681,7 @@ namespace TournamentParser.ThreadScanner
                                 break;
                             }
                         }
-                        if (notExistingMatch && userMatches.Count == 1)
+                        if (notExistingMatch && IsOnePairing(userMatches))
                         {
                             match = userMatches[0];
                             notExistingMatch = false;
@@ -766,6 +766,15 @@ namespace TournamentParser.ThreadScanner
             }
             return innerTokens;
         }
+
+        /// <summary>
+        /// Whether the pairings of a user are one pairing, though it may be listed more than once: the first post of the SCL VI
+        /// Finals lists each pairing with the results and again in the template for predictions.
+        /// </summary>
+        private static bool IsOnePairing(List<TournamentMatch> pairings) =>
+            pairings.All(pairing =>
+                (pairing.FirstUser == pairings[0].FirstUser && pairing.SecondUser == pairings[0].SecondUser)
+                || (pairing.FirstUser == pairings[0].SecondUser && pairing.SecondUser == pairings[0].FirstUser));
 
         private void AddUserWithSpace(string userName, string nameWithSpace)
         {
