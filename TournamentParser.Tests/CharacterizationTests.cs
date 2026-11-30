@@ -288,6 +288,44 @@ namespace TournamentParser.Tests
             Assert.That(opponents, Is.EqualTo(new[] { "ashketchum", "ashketchum" }));
         }
 
+        /// <summary>
+        /// The final of SCL VI (thread 3791358): the first post lists "vk vs SoulWind" twice, with the results and again in the
+        /// template for predictions, and vk's replay post names no one but a word that is also a user ("OVER"). The pairing is
+        /// one, so the replay is a game of it.
+        /// </summary>
+        [Test]
+        public void ReplayPostOfAPlayerPairedTwiceWithTheSameOpponent_IsAGameOfThatPairing()
+        {
+            const string url = "https://www.smogon.com/forums/threads/scl-vi-finals.4444/";
+            const string replay = "https://replay.pokemonshowdown.com/smogtours-gen9ou-995238";
+            var posts = new List<SyntheticPages.Post>
+            {
+                new()
+                {
+                    Author = "TourHost",
+                    UserId = 900,
+                    BodyLines = { "SV OU: <b>vk</b> vs SoulWind", "SV UU: Carol vs <b>Dave</b>", "Predictions Format", "SV OU: vk vs SoulWind", "SV UU: Carol vs Dave" },
+                },
+                new() { Author = "Over", UserId = 902, BodyLines = { "good luck to both teams" } },
+                new()
+                {
+                    Author = "vk",
+                    UserId = 901,
+                    BodyLines = { "Won gg", $"<a href=\"{replay}?p2\">{replay}?p2</a>", "GOO FOXES THIS ISN'T OVER YET" },
+                },
+            };
+            var fake = new FakeHttpMessageHandler();
+            fake.Map(url, SyntheticPages.ThreadPage("Smogon Champions League VI - Finals", posts));
+            Common.HttpClient = new HttpClient(fake);
+
+            var scanner = new SmogonThreadScanner();
+            Assert.That(scanner.AnalyzeTopic(url, CancellationToken.None).Result, Is.Not.Null);
+
+            var game = scanner.NameUserTranslation["vk"].Matches.Single(m => m.Replays.Contains(replay + "?p2"));
+            Assert.That(new[] { game.FirstUser, game.SecondUser }, Is.EquivalentTo(new[] { "vk", "soulwind" }));
+            Assert.That(scanner.NameUserTranslation["over"].Matches, Is.Empty);
+        }
+
         [Test]
         public void SyntheticScan_TopicAnalyzeResult_PinsPagesLinksAndLastPost()
         {
