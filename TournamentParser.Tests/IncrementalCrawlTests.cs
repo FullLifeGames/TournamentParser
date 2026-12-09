@@ -26,6 +26,7 @@ namespace TournamentParser.Tests
         private const string Tournaments = "/forums/forums/tournaments.34/";
         private const string TourAlpha = "/forums/forums/tour-alpha.100/";
         private const string TourBeta = "/forums/forums/tour-beta.101/";
+        private const string TourGamma = "/forums/forums/tour-gamma.102/";
 
         private static readonly DateTime OldStart = new(2021, 3, 1, 12, 0, 0);
 
@@ -599,8 +600,9 @@ namespace TournamentParser.Tests
             Assert.That(error.InnerException, Is.InstanceOf<UnexpectedPageException>());
         }
 
-        [Test]
-        public void SubforumThatCannotBeRead_StopsTheCrawl()
+        [TestCase(false, TestName = "SubforumThatCannotBeRead_StopsTheCrawl")]
+        [TestCase(true, TestName = "SubforumMovedBelowASiblingThatCannotBeRead_StopsTheCrawl")]
+        public void SubforumThatCannotBeRead(bool movedBelowASibling)
         {
             var section = Section("Tournaments", Tournaments);
             var alpha = Sub(section, "Tour Alpha", TourAlpha);
@@ -610,14 +612,21 @@ namespace TournamentParser.Tests
             Crawl();
 
             t2.Pages[0].Add(ReplayPost(2, "Cat", 2, Newest()));
+            var listing = section;
+            if (movedBelowASibling)
+            {
+                section.SubForums.Remove(alpha);
+                listing = Sub(section, "Tour Gamma", TourGamma);
+                listing.SubForums.Add(alpha);
+            }
             _forum.Serve(_http);
             // Changed markup: the listing still links Tour Alpha, in a form the parser does not know.
-            _http.Map(Url(Tournaments), _forum.ListingPage(section, 1).Replace("<h3 class=\"node-title\">", "<h3 class=\"node-title node-title--new\">"));
+            _http.Map(listing.Url, _forum.ListingPage(listing, 1).Replace("<h3 class=\"node-title\">", "<h3 class=\"node-title node-title--new\">"));
 
             var collector = new SmogonThreadCollector(_cache, Options());
             var error = Assert.Throws<AggregateException>(() => collector.GetGeneralThreadsForForums("Tournaments").Wait())!;
             Assert.That(error.InnerException, Is.InstanceOf<UnexpectedPageException>());
-            Assert.That(error.InnerException!.Message, Does.Contain("the subforum " + Url(TourAlpha) + " is linked, but could not be read"));
+            Assert.That(error.InnerException!.Message, Does.Contain("the subforum " + Url(TourAlpha) + " is linked").And.Contain("could not be read"));
         }
 
         [TestCase(false)]
@@ -705,6 +714,38 @@ namespace TournamentParser.Tests
             var threads = Crawl();
 
             Assert.That(threads.Keys, Is.EquivalentTo(new[] { Url(Tournaments), Url(TourAlpha) }));
+        }
+
+        [TestCase(true, TestName = "SubforumMovedBelowANewSubforum_IsReadThere")]
+        [TestCase(false, TestName = "SubforumMovedBelowASubforumWithoutNewPosts_IsReadThere")]
+        public void SubforumMovedBelowASibling(bool intoNewForum)
+        {
+            var section = Section("Tournaments", Tournaments);
+            var alpha = Sub(section, "Tour Alpha", TourAlpha);
+            var t1 = TourThread(1, 2, OldStart);
+            alpha.Threads.Add(t1);
+            var t2 = TourThread(2, 1, OldStart);
+            section.Threads.Add(t2);
+            var target = intoNewForum ? new FakeForum.Forum { Title = "Tour Gamma", Path = TourGamma } : Sub(section, "Tour Beta", TourBeta);
+            var t3 = TourThread(3, 1, OldStart.AddDays(1));
+            target.Threads.Add(t3);
+            Crawl();
+
+            // As Smogon did with OM Archive on 2026-12-08: the listing links the subforum only in a sibling's "Sub-forums:" list.
+            section.SubForums.Remove(alpha);
+            if (intoNewForum)
+            {
+                section.SubForums.Add(target);
+            }
+            target.SubForums.Add(alpha);
+            t2.Pages[0].Add(ReplayPost(2, "Cat", 2, Newest()));
+            var threads = Crawl();
+
+            Assert.That(threads[Url(TourAlpha)], Is.EqualTo(new[] { t1.Url }));
+            Assert.That(threads[target.Url], Is.EqualTo(new[] { t3.Url }));
+            Assert.That(Requests, Has.Member(target.Url).And.None.StartsWith(Url(TourAlpha)).And.None.StartsWith(t1.Url), "Tour Alpha got no posts");
+            Assert.That(SmogonThreadCollector.BuildForumTree(new CrawlStateStore(_cache), [Url(Tournaments)]).Forums["tour-alpha.100"].Parent,
+                Is.EqualTo(SmogonPages.GetForumKey(target.Url)));
         }
 
         #region Relevance and search

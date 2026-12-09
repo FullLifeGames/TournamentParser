@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Text.RegularExpressions;
 using TournamentParser.Data;
@@ -48,7 +49,8 @@ namespace TournamentParser.ThreadCollector
         private static partial Regex PageLinkRegex();
 
         /// <summary>
-        /// Forum nodes with their latest post: on the forum index every section, on a forum listing its direct subforums.
+        /// Forum nodes with their latest post and "Sub-forums:" list: on the forum index every section, on a forum listing its
+        /// direct subforums.
         /// Link forums, pages and categories are skipped.
         /// </summary>
         public static IList<ForumNode> ParseNodes(string html)
@@ -70,6 +72,7 @@ namespace TournamentParser.ThreadCollector
                     Title = WebUtility.HtmlDecode(title.Groups[2].Value).Trim(),
                     Url = AbsoluteUrl(title.Groups[1].Value),
                     LatestPostTimestamp = latest.Success ? SmogonPages.GetTimestamp(block, latest.Index) ?? 0 : 0,
+                    SubNodeLinks = ParseSubNodeLinks(block).Select(link => link.Url).ToList(),
                 });
             }
             return nodes;
