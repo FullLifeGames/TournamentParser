@@ -302,6 +302,7 @@ namespace TournamentParser.ThreadCollector
             var newWatermark = oldWatermark;
             var listed = new List<ThreadListItem>();
             IList<ForumNode> subForums = [];
+            IList<string> movedBelow = [];
             var pages = 1;
             var listingPages = 0;
             var walkedAllPages = true;
@@ -315,7 +316,7 @@ namespace TournamentParser.ThreadCollector
                 {
                     pages = SmogonPages.GetNumberOfPages(site);
                     subForums = ForumPageParser.ParseNodes(site);
-                    EnsureSubForumsRead(forum, subForums, site, pageUrl);
+                    movedBelow = EnsureSubForumsRead(forum, subForums, site, pageUrl);
                 }
 
                 var reachedKnownThreads = false;
@@ -403,7 +404,13 @@ namespace TournamentParser.ThreadCollector
             var clean = forum.RetryThreads.Count == 0;
             foreach (var subForum in subForums)
             {
-                clean &= await VisitForumAsync(subForum.Url, subForum.LatestPostTimestamp, subForum.Title, forums, search, coveredUntil).ConfigureAwait(false);
+                // A subforum that got one of the former subforums is read even without new posts: its state does not list it yet.
+                var subForumTimestamp = subForum.SubNodeLinks.Any(movedBelow.Contains) ? 0 : subForum.LatestPostTimestamp;
+                clean &= await VisitForumAsync(subForum.Url, subForumTimestamp, subForum.Title, forums, search, coveredUntil).ConfigureAwait(false);
+            }
+            if (movedBelow.FirstOrDefault(subForum => !_visitedForums.Contains(subForum)) is string lost)
+            {
+                throw new UnexpectedPageException(url, $"the subforum {lost} is linked below another subforum, but could not be read there");
             }
 
             // Only now is the whole subtree up to date; until then the next run looks at it again.
@@ -417,16 +424,24 @@ namespace TournamentParser.ThreadCollector
 
         /// <summary>
         /// A subforum of the last run that the listing still links to but that was not read means changed markup: its threads
-        /// would drop out of the output. Subforums that Smogon moved elsewhere are no longer linked and drop out.
+        /// would drop out of the output. Subforums that Smogon moved elsewhere are no longer linked and drop out. Returns the
+        /// subforums that moved below another subforum, which links them in its "Sub-forums:" list; they are read there.
         /// </summary>
-        private static void EnsureSubForumsRead(ForumCrawlState forum, IList<ForumNode> subForums, string site, string pageUrl)
+        private static IList<string> EnsureSubForumsRead(ForumCrawlState forum, IList<ForumNode> subForums, string site, string pageUrl)
         {
-            var unread = forum.SubForums.FirstOrDefault(subForum => subForums.All(node => node.Url != subForum)
-                && site.Contains("href=\"" + (subForum.StartsWith(Common.SmogonBaseUrl) ? subForum[Common.SmogonBaseUrl.Length..] : subForum) + "\""));
-            if (unread != null)
+            var movedBelow = new List<string>();
+            foreach (var subForum in forum.SubForums.Where(subForum => subForums.All(node => node.Url != subForum)))
             {
-                throw new UnexpectedPageException(pageUrl, $"the subforum {unread} is linked, but could not be read");
+                if (subForums.Any(node => node.SubNodeLinks.Contains(subForum)))
+                {
+                    movedBelow.Add(subForum);
+                }
+                else if (site.Contains("href=\"" + (subForum.StartsWith(Common.SmogonBaseUrl) ? subForum[Common.SmogonBaseUrl.Length..] : subForum) + "\""))
+                {
+                    throw new UnexpectedPageException(pageUrl, $"the subforum {subForum} is linked, but could not be read");
+                }
             }
+            return movedBelow;
         }
 
         /// <summary>

@@ -13,6 +13,8 @@ namespace TournamentParser.Data
         public string Url { get; set; } = "";
         /// <summary>Unix timestamp (seconds) of the latest post in the forum and its subforums; 0 if the node list shows none.</summary>
         public long LatestPostTimestamp { get; set; }
+        /// <summary>Absolute URLs of the forums in the node's "Sub-forums:" list.</summary>
+        public List<string> SubNodeLinks { get; set; } = [];
     }
 
     /// <summary>One thread as listed on a forum listing page.</summary>
