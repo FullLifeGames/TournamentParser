@@ -88,13 +88,27 @@ namespace TournamentParser.Util
         /// <summary>Whether the line holds the &lt;time&gt; tag that the scanner reads the post date from, after the attribution header.</summary>
         public static bool IsPostDateLine(string line) => line.Contains("<time") && line.Contains("title=\"");
 
-        /// <summary>The date in the title ("MMM d, yyyy at h:mm tt") of a <see cref="IsPostDateLine"/> line; null if it does not parse.</summary>
+        /// <summary>
+        /// The date of a <see cref="IsPostDateLine"/> line as Smogon shows it (see <see cref="ToDisplayTime"/>); null if none can
+        /// be read. Until 2026-12-12 the title held it ("MMM d, yyyy at h:mm tt"); since then that is so only for the newest
+        /// posts, other titles hold half of it and the age ("1:48 PM (37 days, 17 hours, 57 minutes ago)").
+        /// </summary>
         public static DateTime? GetPostDate(string line)
         {
             var title = line[(line.IndexOf("title=\"") + "title=\"".Length)..];
             title = title[..title.IndexOf('"')].Replace("at ", "");
-            return DateTime.TryParseExact(title, "MMM d, yyyy h:mm tt", CultureInfo.GetCultureInfo("en-US"), DateTimeStyles.None, out var date) ? date : null;
+            if (DateTime.TryParseExact(title, "MMM d, yyyy h:mm tt", CultureInfo.GetCultureInfo("en-US"), DateTimeStyles.None, out var date))
+            {
+                return date;
+            }
+            return GetTimestamp(line, line.IndexOf("<time")) is long timestamp ? ToDisplayTime(timestamp) : null;
         }
+
+        private static readonly TimeZoneInfo DisplayTimeZone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+
+        /// <summary>A Unix time (seconds) as Smogon shows it to guests: US Eastern time, to the minute.</summary>
+        public static DateTime ToDisplayTime(long timestamp) =>
+            TimeZoneInfo.ConvertTimeFromUtc(DateTimeOffset.FromUnixTimeSeconds(timestamp - timestamp % 60).UtcDateTime, DisplayTimeZone);
 
         [GeneratedRegex("\\sid=\"js-post-\\d+\"")]
         private static partial Regex PostIdRegex();

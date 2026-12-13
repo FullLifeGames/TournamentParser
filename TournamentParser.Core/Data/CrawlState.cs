@@ -29,8 +29,6 @@ namespace TournamentParser.Data
         public bool Locked { get; set; }
         /// <summary>Unix timestamp (seconds) of the latest post in the thread.</summary>
         public long LatestPostTimestamp { get; set; }
-        /// <summary>The latest post date as Smogon displays it, e.g. "Nov 8, 2026 at 11:12 AM".</summary>
-        public string LatestPostDisplayDate { get; set; } = "";
         public int LastPage { get; set; } = 1;
     }
 

@@ -1272,7 +1272,6 @@ namespace TournamentParser.Tests
             var item = new ThreadListItem
             {
                 LatestPostTimestamp = new DateTimeOffset(2026, 7, 1, 12, 0, 30, TimeSpan.Zero).ToUnixTimeSeconds(),
-                LatestPostDisplayDate = "Jul 1, 2026 at 8:00 AM",
             };
 
             Assert.That(SmogonThreadCollector.LegacyCoversLatestPost(new DateTime(2026, 7, 1, 8, 0, 0), item), Is.True);

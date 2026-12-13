@@ -1,7 +1,6 @@
 ﻿using Microsoft.Extensions.Caching.Distributed;
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -948,9 +947,7 @@ namespace TournamentParser.ThreadCollector
                 return legacyLastPost.ToUniversalTime() >= DateTimeOffset.FromUnixTimeSeconds(item.LatestPostTimestamp).UtcDateTime;
             }
             // The date of the last post as Smogon displays it, to the minute.
-            return DateTime.TryParseExact(item.LatestPostDisplayDate.Replace("at ", ""), "MMM d, yyyy h:mm tt",
-                    CultureInfo.GetCultureInfo("en-US"), DateTimeStyles.None, out var latestPost)
-                && legacyLastPost >= latestPost;
+            return legacyLastPost >= SmogonPages.ToDisplayTime(item.LatestPostTimestamp);
         }
 
         private async Task<string> GetPageAsync(string url)

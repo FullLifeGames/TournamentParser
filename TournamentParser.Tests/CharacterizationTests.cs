@@ -886,7 +886,6 @@ namespace TournamentParser.Tests
             Assert.That(first.Title, Is.EqualTo("Programming Note for Hosts: Images in Tournament OPs"));
             Assert.That(first.Locked, Is.True);
             Assert.That(first.LatestPostTimestamp, Is.EqualTo(1790547298));
-            Assert.That(first.LatestPostDisplayDate, Is.EqualTo("Sep 27, 2026 at 6:14 PM"));
         }
 
         [Test]
@@ -903,7 +902,6 @@ namespace TournamentParser.Tests
                 (3781440L, 1777217381L, false, true, 8),
                 (3736764L, 1772980014L, false, false, 1),
             }));
-            Assert.That(threads[2].LatestPostDisplayDate, Is.EqualTo("Mar 8, 2026 at 10:26 AM"));
         }
 
         [Test]
@@ -971,6 +969,22 @@ namespace TournamentParser.Tests
             Assert.Throws<UnexpectedPageException>(() => SmogonPages.EnsureThreadPage("<html data-template=\"thread_view\">\n</html>", url));
         }
 
+        // Lines of real posts. Smogon shows its dates in US Eastern time.
+        [TestCase("title=\"Nov 5, 2026 at 1:48 PM\" itemprop=\"datePublished\"><dynamic-time timestamp=\"1793904534\" date=\"Nov 5, 2026\" time=\"1:48 PM\">Nov 5, 2026</dynamic-time>",
+            "2026-11-05 13:48", TestName = "Post date until 2026-12-12")]
+        [TestCase("title=\"1:48 PM (37 days, 17 hours, 57 minutes ago)\" itemprop=\"datePublished\"><dynamic-time timestamp=\"1793904534\">Nov 5, 2026</dynamic-time>",
+            "2026-11-05 13:48", TestName = "Post date since 2026-12-13")]
+        [TestCase("title=\"Dec 7, 2026 (6 days, 4 hours, 11 minutes ago)\"><dynamic-time timestamp=\"1796632446\">Monday at 3:34 AM</dynamic-time>",
+            "2026-12-07 03:34", TestName = "Post date since 2026-12-13, last week")]
+        [TestCase("title=\"12:15 AM (5 years, 266 days, 8 hours, 33 minutes ago)\"><dynamic-time timestamp=\"1616386503\">Mar 22, 2021</dynamic-time>",
+            "2021-03-22 00:15", TestName = "Post date since 2026-12-13, in summer time")]
+        public void SmogonPages_GetPostDate(string timeTag, string date)
+        {
+            var line = "\t\t\t\t\t<time  class=\"u-dt\" dir=\"auto\" datetime=\"x\" " + timeTag + "</time>";
+            Assert.That(SmogonPages.IsPostDateLine(line), Is.True);
+            Assert.That(SmogonPages.GetPostDate(line)?.ToString("yyyy-MM-dd HH:mm"), Is.EqualTo(date));
+        }
+
         // The second post loses one marker; today's case is the unknown start.
         [TestCase("", "", null, TestName = "Posts in the markup since 2026-11-24")]
         [TestCase("<article class=\"message js-post", "<article class=\"message message--new js-post", "known start", TestName = "Post in an unknown markup")]
@@ -978,7 +992,7 @@ namespace TournamentParser.Tests
         [TestCase("id=\"js-post-", "id=\"post-", "js-post-N", TestName = "Post without its id")]
         [TestCase("message-attribution--split", "message-attribution--new", "attribution header", TestName = "Post without the attribution header")]
         [TestCase("<time ", "<span ", "date", TestName = "Post without a date")]
-        [TestCase("title=\"Mar 22, 2021", "title=\"2021-03-22", "date", TestName = "Post with a date the scanner can't read")]
+        [TestCase("<dynamic-time timestamp=", "<dynamic-time ts=", "date", TestName = "Post with a date the scanner can't read")]
         [TestCase("<quotable-text class=\"message-body\">", "<div class=\"message-body\">", "body", TestName = "Post without a known body")]
         [TestCase("\n\t</article>", "\n\t</div>", "end", TestName = "Post without its end")]
         public void SmogonPages_EnsureThreadPage_NeedsEveryPostMarker(string marker, string replacement, string missing)

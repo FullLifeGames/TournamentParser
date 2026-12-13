@@ -10,8 +10,8 @@ using System.Text.RegularExpressions;
 namespace TournamentParser.Tests.TestSupport
 {
     /// <summary>
-    /// A small Smogon forum in its markup since 2026-11-24: forum index, forum listings (sorted by latest post, with their
-    /// subforums) and thread pages. Change the model between runs and call <see cref="Serve"/> again to publish the new state.
+    /// A small Smogon forum in its markup since 2026-11-24 (dates: 2026-12-13): forum index, forum listings (sorted by latest
+    /// post, with their subforums) and thread pages. Change the model between runs and call <see cref="Serve"/> again to publish the new state.
     /// </summary>
     public class FakeForum
     {
@@ -33,7 +33,6 @@ namespace TournamentParser.Tests.TestSupport
 
             public SyntheticPages.Post LatestPost => Pages.Last(page => page.Count > 0).Last();
 
-            /// <summary>The post date titles are read as UTC.</summary>
             public long LatestPostTimestamp => ToTimestamp(LatestPost.DateTitle);
 
             public string PageUrl(int page) => page <= 1 ? Url : Url + "page-" + page;
@@ -65,11 +64,14 @@ namespace TournamentParser.Tests.TestSupport
 
         public IEnumerable<Forum> AllForums => Sections.SelectMany(section => section.Descendants.Prepend(section));
 
-        public static long ToTimestamp(string dateTitle) =>
-            new DateTimeOffset(DateTime.ParseExact(dateTitle.Replace("at ", ""), "MMM d, yyyy h:mm tt", CultureInfo.GetCultureInfo("en-US")), TimeSpan.Zero)
-                .ToUnixTimeSeconds();
+        /// <summary>Smogon shows its dates in US Eastern time.</summary>
+        private static readonly TimeZoneInfo Eastern = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
 
-        public static string ToDateTitle(DateTime utc) => utc.ToString("MMM d, yyyy 'at' h:mm tt", CultureInfo.GetCultureInfo("en-US"));
+        public static long ToTimestamp(string dateTitle) => new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(
+            DateTime.ParseExact(dateTitle.Replace("at ", ""), "MMM d, yyyy h:mm tt", CultureInfo.GetCultureInfo("en-US")), Eastern)).ToUnixTimeSeconds();
+
+        public static string ToDateTitle(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), Eastern)
+            .ToString("MMM d, yyyy 'at' h:mm tt", CultureInfo.GetCultureInfo("en-US"));
 
         private long _nextPostId = 1;
 
@@ -214,7 +216,6 @@ namespace TournamentParser.Tests.TestSupport
             sb.Append("<ol class=\"block-body\">\n");
             foreach (var hit in results.Skip((page - 1) * 10).Take(10))
             {
-                var timestamp = new DateTimeOffset(hit.Date, TimeSpan.Zero).ToUnixTimeSeconds();
                 sb.Append($"<li class=\"block-row block-row--separated  js-inlineModContainer\" data-author=\"{hit.Post.Author}\">\n");
                 sb.Append($"\t<h3 class=\"contentRow-title\">\n\t\t<a href=\"{hit.Thread.Path}{(hit.Position == 1 ? "" : "post-" + hit.Post.PostId)}\">{WebUtility.HtmlEncode(hit.Thread.Title)}</a>\n\t</h3>\n");
                 sb.Append("\t<ul class=\"listInline listInline--bullet\">\n");
@@ -222,7 +223,7 @@ namespace TournamentParser.Tests.TestSupport
                 {
                     sb.Append($"\t\t<li>Post #{hit.Position:N0}</li>\n");
                 }
-                sb.Append($"\t\t<li><time  class=\"u-dt\" dir=\"auto\" datetime=\"{hit.Date:yyyy-MM-ddTHH:mm:ssZ}\" title=\"x\"><dynamic-time timestamp=\"{timestamp}\" date=\"x\" time=\"x\">x</dynamic-time></time></li>\n");
+                sb.Append($"\t\t<li>{SyntheticPages.TimeTag("u-dt", hit.Post.DateTitle)}</li>\n");
                 sb.Append($"\t\t<li>Forum: <a href=\"{hit.Forum.Path}\">{WebUtility.HtmlEncode(hit.Forum.Title)}</a></li>\n");
                 sb.Append("\t</ul>\n</li>\n");
             }
@@ -303,8 +304,7 @@ namespace TournamentParser.Tests.TestSupport
             var latest = forum.LatestPostTimestamp;
             if (latest > 0)
             {
-                var date = DateTimeOffset.FromUnixTimeSeconds(latest).UtcDateTime;
-                sb.Append($"\t\t\t\t<li><time  class=\"node-extra-date u-dt\" dir=\"auto\" datetime=\"{date:yyyy-MM-ddTHH:mm:ssZ}\" title=\"{ToDateTitle(date)}\"><dynamic-time timestamp=\"{latest}\" date=\"x\" time=\"x\">x</dynamic-time></time></li>\n");
+                sb.Append($"\t\t\t\t<li>{SyntheticPages.TimeTag("node-extra-date u-dt", ToDateTitle(DateTimeOffset.FromUnixTimeSeconds(latest).UtcDateTime))}</li>\n");
             }
             else
             {
@@ -341,9 +341,7 @@ namespace TournamentParser.Tests.TestSupport
             }
             sb.Append("\t\t</div>\n");
             sb.Append("\t\t<div class=\"structItem-cell structItem-cell--latest\">\n");
-            var latest = thread.LatestPostTimestamp;
-            var date = DateTimeOffset.FromUnixTimeSeconds(latest).UtcDateTime;
-            sb.Append($"\t\t\t<a href=\"{thread.Path}latest\" rel=\"nofollow\"><time  class=\"structItem-latestDate u-dt\" dir=\"auto\" datetime=\"{date:yyyy-MM-ddTHH:mm:ssZ}\" title=\"{thread.LatestPost.DateTitle}\"><dynamic-time timestamp=\"{latest}\" date=\"x\" time=\"x\">x</dynamic-time></time></a>\n");
+            sb.Append($"\t\t\t<a href=\"{thread.Path}latest\" rel=\"nofollow\">{SyntheticPages.TimeTag("structItem-latestDate u-dt", thread.LatestPost.DateTitle)}</a>\n");
             sb.Append("\t\t</div>\n\t</div>\n");
         }
 
