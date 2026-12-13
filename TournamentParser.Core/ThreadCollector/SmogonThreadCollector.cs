@@ -1,7 +1,6 @@
 ﻿using Microsoft.Extensions.Caching.Distributed;
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -59,6 +58,7 @@ namespace TournamentParser.ThreadCollector
         // The forums the calls started at, in call order: the tops of the forum tree.
         private readonly List<string> _roots = [];
         private string? _forumIndex;
+        private bool _searchFailed;
         private int _unexpectedThreadPagesInARow;
 
         public SmogonThreadCollector() : this((IDistributedCache?)null)
@@ -82,7 +82,7 @@ namespace TournamentParser.ThreadCollector
 
         private HttpClient Http => _options.HttpClient ?? Common.HttpClient;
 
-        private bool SearchAllowed => _options.UseSearch && !_options.FullRefresh;
+        private bool SearchAllowed => _options.UseSearch && !_options.FullRefresh && !_searchFailed;
 
         public Task<IDictionary<string, List<string>>> GetThreadsForForums() =>
             CollectAsync(["Tournaments"], new Dictionary<string, string>
@@ -254,11 +254,32 @@ namespace TournamentParser.ThreadCollector
             var lastRun = searchable.Min(forum => forum.CoveredUntil);
             // Result pages are read back to the last run (an hour of margin for clock differences); the date filter is the
             // day before, as Smogon reads it in its own time zone.
-            var result = await _postSearch.SearchForumsAsync(nodeIds, lastRun.Date.AddDays(-1), lastRun - TimeSpan.FromHours(1)).ConfigureAwait(false);
-            return new ForumSearch(
+            var result = await SearchOrDefaultAsync<SearchResult?>(
+                async () => await _postSearch.SearchForumsAsync(nodeIds, lastRun.Date.AddDays(-1), lastRun - TimeSpan.FromHours(1)).ConfigureAwait(false), null).ConfigureAwait(false);
+            return result == null ? null : new ForumSearch(
                 nodeIds.Where(nodeId => !result.Uncovered.Contains(nodeId)).ToHashSet(),
                 startedAt,
                 result.Hits.GroupBy(hit => hit.ThreadId).ToDictionary(group => group.Key, group => group.ToList()));
+        }
+
+        /// <summary>
+        /// The result of <paramref name="search"/>, or <paramref name="notAvailable"/> if the search answers with an HTTP error,
+        /// such as the endless redirects since 2026-12-13. The run then sends no further search and goes on as with
+        /// <see cref="CollectorOptions.UseSearch"/> off: it reads the new pages of every changed thread, which finds the same
+        /// replay posts with more requests. An answer that cannot be read still stops the crawl.
+        /// </summary>
+        private async Task<T> SearchOrDefaultAsync<T>(Func<Task<T>> search, T notAvailable)
+        {
+            try
+            {
+                return await search().ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+            {
+                Console.WriteLine($"Smogon's search is not available: {e.Message} This run goes on without it and reads the new pages of every changed thread.");
+                _searchFailed = true;
+                return notAvailable;
+            }
         }
 
         /// <summary>
@@ -669,7 +690,9 @@ namespace TournamentParser.ThreadCollector
                 }
                 else if (candidates.Count > DirectReadLimit && SearchAllowed)
                 {
-                    var (outcome, threadHits) = await _postSearch.SearchThreadAsync(item.ThreadId, Math.Max(1, candidates.Count / 2)).ConfigureAwait(false);
+                    var (outcome, threadHits) = await SearchOrDefaultAsync(
+                        () => _postSearch.SearchThreadAsync(item.ThreadId, Math.Max(1, candidates.Count / 2)),
+                        (PostSearch.ThreadSearchOutcome.TooManyResults, [])).ConfigureAwait(false);
                     if (outcome == PostSearch.ThreadSearchOutcome.Found)
                     {
                         AddHitPages(threadHits.Where(hit => backfill.Contains(hit.Page) || ToTimestamp(hit.PostDate) > knownUntil), candidates, pagesToRead, expectedPosts);
@@ -948,9 +971,7 @@ namespace TournamentParser.ThreadCollector
                 return legacyLastPost.ToUniversalTime() >= DateTimeOffset.FromUnixTimeSeconds(item.LatestPostTimestamp).UtcDateTime;
             }
             // The date of the last post as Smogon displays it, to the minute.
-            return DateTime.TryParseExact(item.LatestPostDisplayDate.Replace("at ", ""), "MMM d, yyyy h:mm tt",
-                    CultureInfo.GetCultureInfo("en-US"), DateTimeStyles.None, out var latestPost)
-                && legacyLastPost >= latestPost;
+            return legacyLastPost >= SmogonPages.ToDisplayTime(item.LatestPostTimestamp);
         }
 
         private async Task<string> GetPageAsync(string url)

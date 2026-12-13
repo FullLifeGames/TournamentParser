@@ -80,6 +80,9 @@ namespace TournamentParser.Util
             // Forum HTML compresses roughly 5-10x; without this every page is fetched uncompressed.
             AutomaticDecompression = DecompressionMethods.All,
             PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+            // A page needs one or two. Since 2026-12-13 Smogon's search redirects without end, and every redirect starts a new
+            // search there (the default follows 50).
+            MaxAutomaticRedirections = 3,
         };
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

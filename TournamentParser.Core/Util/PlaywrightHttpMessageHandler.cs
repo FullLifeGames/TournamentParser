@@ -76,6 +76,11 @@ namespace TournamentParser.Util
             {
                 return await LoadAsync(page, request, url, cancellationToken).ConfigureAwait(false);
             }
+            catch (PlaywrightException e) when (e.Message.Contains("ERR_TOO_MANY_REDIRECTS"))
+            {
+                // An answer, not an error: a retry would go through all the redirects again.
+                return new HttpResponseMessage(HttpStatusCode.LoopDetected) { RequestMessage = request };
+            }
             catch (PlaywrightException e) when (!cancellationToken.IsCancellationRequested)
             {
                 // net::ERR_CONNECTION_RESET, ERR_NAME_NOT_RESOLVED, ... (Playwright's TimeoutException is one as well)

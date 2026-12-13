@@ -6,7 +6,7 @@ namespace TournamentParser.Tests.TestSupport
 {
     /// <summary>
     /// Builds minimal XenForo-shaped thread pages containing exactly the line
-    /// markers SmogonThreadScanner keys on, in Smogon's markup since 2026-11-24.
+    /// markers SmogonThreadScanner keys on, in Smogon's markup since 2026-11-24 (dates: 2026-12-13).
     /// </summary>
     public static class SyntheticPages
     {
@@ -16,7 +16,7 @@ namespace TournamentParser.Tests.TestSupport
             public int UserId { get; set; }
             /// <summary>Rendered as <c>id="js-post-{PostId}"</c>; posts without one are numbered by their place on the page.</summary>
             public long PostId { get; set; }
-            /// <summary>e.g. "Mar 22, 2021 at 12:15 AM" (parsed as "MMM d, yyyy h:mm tt" after "at " removal)</summary>
+            /// <summary>e.g. "Mar 22, 2021 at 12:15 AM" (US Eastern time, as Smogon shows it)</summary>
             public string DateTitle { get; set; } = "Mar 22, 2021 at 12:15 AM";
             public List<string> BodyLines { get; set; } = new();
         }
@@ -47,8 +47,7 @@ namespace TournamentParser.Tests.TestSupport
                 sb.Append($"\t\tdata-author=\"{post.Author}\"\n");
                 sb.Append($"\t\tid=\"js-post-{(post.PostId > 0 ? post.PostId : index + 1)}\"\n");
                 sb.Append("\t<header class=\"message-attribution message-attribution--split\">\n");
-                // Mirrors current XenForo output: no data-date-string attribute, full date in title.
-                sb.Append($"<time class=\"u-dt\" dir=\"auto\" datetime=\"2021-03-22T00:15:03-0400\" data-timestamp=\"1616386503\" data-date=\"Mar 22, 2021\" data-time=\"12:15 AM\" title=\"{post.DateTitle}\">\n");
+                sb.Append(TimeTag("u-dt", post.DateTitle)).Append('\n');
                 sb.Append($"\t\t\t<h4 class=\"message-name\"><member-tooltip><a href=\"/forums/members/{lowerName}.{post.UserId}/\" class=\"username \" dir=\"auto\" data-user-id=\"{post.UserId}\">{post.Author}</a></member-tooltip></h4>\n");
                 sb.Append("\t\t<quotable-text class=\"message-body\">\n");
                 foreach (var bodyLine in post.BodyLines)
@@ -60,6 +59,14 @@ namespace TournamentParser.Tests.TestSupport
             }
             sb.Append("</html>\n");
             return sb.ToString();
+        }
+
+        /// <summary>A date ("Mar 22, 2021 at 12:15 AM") as Smogon marks it up since 2026-12-13: the title holds the time and the age.</summary>
+        public static string TimeTag(string cssClass, string dateTitle)
+        {
+            var parts = dateTitle.Split(" at ");
+            var timestamp = FakeForum.ToTimestamp(dateTitle);
+            return $"<time  class=\"{cssClass}\" dir=\"auto\" datetime=\"{System.DateTimeOffset.FromUnixTimeSeconds(timestamp):yyyy-MM-ddTHH:mm:ssZ}\" title=\"{parts[1]} (37 days, 17 hours, 57 minutes ago)\"><dynamic-time timestamp=\"{timestamp}\">{parts[0]}</dynamic-time></time>";
         }
     }
 }

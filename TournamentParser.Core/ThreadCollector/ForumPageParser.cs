@@ -36,11 +36,8 @@ namespace TournamentParser.ThreadCollector
         [GeneratedRegex("preview-url=\"(/forums/threads/(?:[^\"/]*?\\.)?(\\d+)/)preview\"[^>]*>(?:\\s*<a\\b[^>]*>)?(.*?)</a>", RegexOptions.Singleline)]
         private static partial Regex ThreadLinkRegex();
 
-        [GeneratedRegex("<time\\s+class=\"structItem-latestDate[^\"]*\"([^>]*)>")]
+        [GeneratedRegex("<time\\s+class=\"structItem-latestDate")]
         private static partial Regex LatestDateRegex();
-
-        [GeneratedRegex("title=\"([^\"]*)\"")]
-        private static partial Regex TitleAttributeRegex();
 
         [GeneratedRegex("<span class=\"structItem-pageJump\">(.*?)</span>", RegexOptions.Singleline)]
         private static partial Regex PageJumpRegex();
@@ -135,8 +132,6 @@ namespace TournamentParser.ThreadCollector
                 }
             }
 
-            var displayDate = TitleAttributeRegex().Match(latest.Groups[1].Value);
-
             return new ThreadListItem
             {
                 ThreadId = long.Parse(link.Groups[2].Value),
@@ -145,7 +140,6 @@ namespace TournamentParser.ThreadCollector
                 Sticky = block.Contains("structItem-status--sticky"),
                 Locked = block.Contains("structItem-status--locked"),
                 LatestPostTimestamp = timestamp,
-                LatestPostDisplayDate = displayDate.Success ? WebUtility.HtmlDecode(displayDate.Groups[1].Value) : "",
                 LastPage = lastPage,
             };
         }
