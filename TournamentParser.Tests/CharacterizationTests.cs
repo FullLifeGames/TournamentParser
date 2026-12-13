@@ -949,6 +949,14 @@ namespace TournamentParser.Tests
             Assert.That(handler.AutomaticDecompression, Is.EqualTo(System.Net.DecompressionMethods.All));
         }
 
+        [Test]
+        public void PlainHttpHandler_FollowsOnlyAFewRedirects()
+        {
+            // Every redirect of Smogon's search since Dec 13, 2026 starts another search there.
+            using var handler = PoliteHttpMessageHandler.CreatePlainHttpHandler();
+            Assert.That(handler.MaxAutomaticRedirections, Is.EqualTo(3));
+        }
+
         [TestCase("\t<article class=\"message message--post js-post js-inlineModContainer  \"", true, true, TestName = "Post until 2026-11-13")]
         [TestCase("\t<article class=\"message js-post js-inlineModContainer  \"", true, true, TestName = "Post since 2026-11-14")]
         [TestCase("\t<article class=\"message js-post  \"", true, true, TestName = "Post since 2026-11-24")]

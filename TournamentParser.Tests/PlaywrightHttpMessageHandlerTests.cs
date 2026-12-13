@@ -122,6 +122,11 @@ namespace TournamentParser.Tests
                     response.RedirectLocation = "/page";
                     body = "";
                     break;
+                case "/redirect-loop":
+                    response.StatusCode = 303;
+                    response.RedirectLocation = "/redirect-loop";
+                    body = "";
+                    break;
                 case "/cached":
                     response.AddHeader("ETag", "\"v1\"");
                     response.AddHeader("Cache-Control", "no-cache");
@@ -248,6 +253,22 @@ namespace TournamentParser.Tests
         {
             Assert.That(await _client.GetStringAsync(_baseUrl + "redirect"), Is.EqualTo(ForumPage));
             Assert.That(_requests, Is.EqualTo(new[] { "/redirect", "/page" }));
+        }
+
+        [Test]
+        public void EndlessRedirects_EndAfterAFew_AndAreNotRetried()
+        {
+            HttpStatusCode? Status(HttpMessageHandler? inner)
+            {
+                _requests.Clear();
+                using var client = PoliteHttpMessageHandler.CreateClient(new PoliteHttpMessageHandler(new PoliteHttpOptions { MinDelay = TimeSpan.Zero }, inner));
+                return Assert.ThrowsAsync<HttpRequestException>(() => client.GetStringAsync(_baseUrl + "redirect-loop"))!.StatusCode;
+            }
+
+            Assert.That(Status(null), Is.EqualTo(HttpStatusCode.SeeOther));
+            Assert.That(_requests, Has.Count.EqualTo(4));
+            Assert.That(Status(new PlaywrightHttpMessageHandler()), Is.EqualTo(HttpStatusCode.LoopDetected));
+            Assert.That(_requests, Has.Count.EqualTo(20), "Chromium's own limit, once");
         }
 
         [Test]

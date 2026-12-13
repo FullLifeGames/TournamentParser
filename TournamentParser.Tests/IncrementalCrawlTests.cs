@@ -1092,6 +1092,51 @@ namespace TournamentParser.Tests
             Assert.That(Requests.Count(url => url.Contains("/search/")), Is.EqualTo(1), "one search per run covers all forums");
         }
 
+        [Test]
+        public void SearchThatRedirectsWithoutEnd_TheRunReadsTheNewPagesItself_TheNextRunSearchesAgain()
+        {
+            var section = Section("Tournaments", Tournaments);
+            var tour = TourThread(1, 3, OldStart);
+            var chat = ChatThread(2, 3, OldStart);
+            section.Threads.AddRange(new[] { tour, chat });
+            Crawl();
+
+            tour.Pages[2].Add(ReplayPost(1, "Eve", 50, Newest()));
+            tour.Pages.Add(new List<SyntheticPages.Post> { ChatPost(1, "Gil", Newest()) });
+            tour.Pages.Add(new List<SyntheticPages.Post> { ReplayPost(1, "Cat", 51, Newest()) });
+            chat.Pages[0][0].BodyLines.Add("<b>Cat2</b> vs. Dan2");
+            chat.Pages[2].Add(ReplayPost(2, "Cat", 52, Newest()));
+            var longTour = TourThread(3, 9, OldStart);
+            section.Threads.Add(longTour);
+            _http.MapStatus(TournamentsSearch, HttpStatusCode.SeeOther);
+            var threads = Crawl();
+
+            Assert.That(Requests, Does.Contain(tour.Url + "page-3").And.Contain(tour.Url + "page-5").And.Contain(chat.Url + "page-3"));
+            Assert.That(Requests.Where(url => url.Contains("/search/")), Is.EqualTo(new[] { TournamentsSearch }), "no second search, not even for the new long thread");
+            Assert.That(MatchSummary(Scan(threads)), Is.EqualTo(CompleteMatchSummary()));
+
+            _http = new FakeHttpMessageHandler();
+            tour.Pages[4].Add(ReplayPost(1, "Cat", 53, Newest()));
+            chat.Pages[2].Add(ChatPost(2, "Gil", Newest()));
+            threads = Crawl();
+            Assert.That(Requests, Is.EqualTo(new[] { FakeForum.IndexUrl, TournamentsSearch, Url(Tournaments), tour.Url, tour.Url + "page-5" }));
+            Assert.That(MatchSummary(Scan(threads)), Is.EqualTo(CompleteMatchSummary()));
+        }
+
+        [Test]
+        public void ThreadSearchThatFails_ReadsThePagesOfTheThread()
+        {
+            var section = Section("Tournaments", Tournaments);
+            var tour = TourThread(1, 9, OldStart);
+            section.Threads.Add(tour);
+            _http.MapStatus(ThreadSearchUrl(1), HttpStatusCode.SeeOther);
+
+            var threads = Crawl();
+
+            Assert.That(Requests, Has.Length.EqualTo(12), "the index, the listing, one search and nine pages");
+            Assert.That(MatchSummary(Scan(threads)), Is.EqualTo(CompleteMatchSummary()));
+        }
+
         #endregion
 
         #region Migration of 2.x entries
