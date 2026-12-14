@@ -50,7 +50,7 @@ namespace TournamentParser.Util
     {
         // The parts of a thread page that the scanner reads as lines of their own. The last text line of a post ends before
         // the closing tags around the text; the names of those who reacted are no text of the post.
-        [GeneratedRegex("<script type=\"application/ld\\+json\">.*?</script>|<h1 class=\"p-title-value\">.*?</h1>|<dd class=\"blockStatus-message\\b[^>]*>"
+        [GeneratedRegex("<h1 class=\"p-title-value\">.*?</h1>|<dd class=\"blockStatus-message\\b[^>]*>"
             + "|<article\\b(?:[^>\"]|\"[^\"]*\")*>|</article>|<h4 class=\"message-name\">.*?</h4>|<header class=\"message-attribution\\b[^>]*>"
             + "|<time\\b(?<=<a [^>]*>\\s*<time).*?</time>|<quotable-text\\b[^>]*>|(?:(?<=</div>\\s*)</div>\\s*)?</quotable-text>|<br ?/?>|<div class=\"reactionsBar\\b.*?</div>", RegexOptions.Singleline)]
         private static partial Regex LinePartRegex();

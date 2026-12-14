@@ -612,9 +612,10 @@ namespace TournamentParser.Tests
         }
 
         [Test]
-        [TestCase(false, TestName = "OltFixtureScan_JsonLdTextBlockDoesNotCreateGarbageUsers")]
-        [TestCase(true, TestName = "OltFixtureScan_OneLineJsonLdBlockIsSkipped")]
-        public void OltFixtureScan_JsonLdTextBlockDoesNotCreateGarbageUsers(bool oneLine)
+        [TestCase(false, false, TestName = "OltFixtureScan_JsonLdTextBlockDoesNotCreateGarbageUsers")]
+        [TestCase(true, false, TestName = "OltFixtureScan_OneLineJsonLdBlockIsSkipped")]
+        [TestCase(true, true, TestName = "OltFixtureScan_JsonLdBlockOnALineWithOtherTagsIsSkipped")]
+        public void OltFixtureScan_JsonLdTextBlockDoesNotCreateGarbageUsers(bool oneLine, bool withOtherTags)
         {
             // XenForo's JSON-LD block now exposes the first post as a one-line "text": "..."
             // field (formerly "articleBody"); it contains "x vs y" content and must not be
@@ -626,7 +627,12 @@ namespace TournamentParser.Tests
                 page = Regex.Replace(page, "(?<=application/ld\\+json\">\\s*)\\{[\\s\\S]*?\\}(?=\\s*</script>)", block => Regex.Replace(block.Value, "\\r?\\n\\s*", ""));
                 Assert.That(page, Does.Contain("{\"@context\""));
             }
-            Assert.That(SmogonThreadScanner.ExtractImportantLines(url, 1, page), Does.Not.Contain("schema.org"), "stored lines");
+            if (withOtherTags)
+            {
+                page = WithoutLineBreaks(page, " ");
+                Assert.That(page, Does.Contain("> <script type=\"application/ld+json\"> {\"@context\""));
+            }
+            Assert.That(SmogonThreadScanner.ExtractImportantLines(url, 1, SmogonPages.BreakLines(page)), Does.Not.Contain("schema.org"), "stored lines");
             var fake = new FakeHttpMessageHandler();
             fake.Map(url, page);
             Common.HttpClient = new HttpClient(fake);
