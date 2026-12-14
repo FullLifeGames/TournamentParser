@@ -73,7 +73,7 @@ namespace TournamentParser.Util
                     lines.Append(part.ValueSpan.SequenceEqual("</article>") ? "\n\t" : "\n");
                 }
                 lines.Append(part.ValueSpan);
-                if (end < html.Length && html[end] != '\n')
+                if (end < html.Length && html[end] is not ('\n' or '\r'))
                 {
                     lines.Append('\n');
                 }
