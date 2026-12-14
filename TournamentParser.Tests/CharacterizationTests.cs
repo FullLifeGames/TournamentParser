@@ -289,6 +289,17 @@ namespace TournamentParser.Tests
         }
 
         [Test]
+        public void ReplayPostOutsideThePairings_AUserWithoutANameIsNoOpponent()
+        {
+            // "Alice vs. ," makes a user with an empty name; the page has two spaces between its tags.
+            var opponents = OpponentsOfReplayPosts(["Bob", "Carol", ","],
+                "won vs Bob ggs",
+                "won, gg");
+
+            Assert.That(opponents, Is.EqualTo(new[] { "bob", null }));
+        }
+
+        [Test]
         public void ReplayPostOutsideThePairings_ThoseWhoReactedToThePostAreNoOpponents()
         {
             const string url = "https://www.smogon.com/forums/threads/reaction-tour.4545/";
