@@ -210,7 +210,7 @@ namespace TournamentParser.ThreadCollector
                 await VisitForumAsync(root.Url, root.LatestPostTimestamp, titles.GetValueOrDefault(root.Url), forums,
                     covered ? search : null, covered ? search!.StartedAt : started).ConfigureAwait(false);
             }
-            await FindUnlistedThreadsAsync().ConfigureAwait(false);
+            await FindUnlistedThreadsAsync(forums).ConfigureAwait(false);
             return GetStoredThreads(forums);
         }
 
@@ -220,7 +220,8 @@ namespace TournamentParser.ThreadCollector
         /// Until that page was read, the thread stays in the list of its old forum. Deleted and merged threads, and those moved to
         /// a forum that is not scanned, drop out.
         /// </summary>
-        private async Task FindUnlistedThreadsAsync()
+        /// <param name="forums">The forums of this call; gets a forum of an earlier call that such a thread is in now.</param>
+        private async Task FindUnlistedThreadsAsync(List<string> forums)
         {
             int moved = 0, gone = 0;
             foreach (var (threadId, oldForumUrl) in _unlistedThreads.OrderBy(thread => thread.Key).ToList())
@@ -262,6 +263,10 @@ namespace TournamentParser.ThreadCollector
                     forum.Threads[threadId] = thread.Url;
                     _store.SetForum(forumUrl!, forum);
                     thread.ForumUrl = forumUrl!;
+                    if (_visitedForums.Contains(forumUrl!) && !forums.Contains(forumUrl!))
+                    {
+                        forums.Add(forumUrl!);
+                    }
                     moved++;
                 }
                 else

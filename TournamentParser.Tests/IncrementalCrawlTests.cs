@@ -573,6 +573,30 @@ namespace TournamentParser.Tests
             Assert.That(threads[Url(TourBeta)], Has.One.EqualTo(moved.Url));
         }
 
+        [Test]
+        public void MovedThread_IntoAForumOfAnEarlierCall_IsReturnedInTheSameRun()
+        {
+            var tournaments = Section("Tournaments", Tournaments);
+            tournaments.Threads.AddRange(Enumerable.Range(10, 9).Select(id => TourThread(id, 1, OldStart.AddDays(id))));
+            var metagames = Section("Smogon Metagames", TourGamma);
+            var moved = TourThread(1, 1, OldStart);
+            metagames.Threads.AddRange([moved, TourThread(2, 1, OldStart.AddDays(50))]);
+            Crawl();
+            Crawl("Smogon Metagames");
+
+            metagames.Threads.Remove(moved);
+            metagames.Threads.Add(TourThread(3, 1, OldStart.AddDays(60)));
+            tournaments.Threads.Add(moved);
+            _forum.Serve(_http);
+            var collector = new SmogonThreadCollector(_cache, Options());
+            var first = collector.GetGeneralThreadsForForums("Tournaments").Result;
+            var second = collector.GetGeneralThreadsForForums("Smogon Metagames").Result;
+
+            Assert.That(first.Values.SelectMany(urls => urls), Has.None.EqualTo(moved.Url));
+            Assert.That(second[Url(Tournaments)], Is.EqualTo(new[] { moved.Url }));
+            Assert.That(second[Url(TourGamma)], Has.None.EqualTo(moved.Url));
+        }
+
         /// <summary>Until 3.3.4, a thread that dropped out of a listing was in no forum's list any more.</summary>
         [Test]
         public void ThreadThatNoForumLists_IsFoundAgain()
