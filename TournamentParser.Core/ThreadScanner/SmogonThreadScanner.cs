@@ -95,6 +95,7 @@ namespace TournamentParser.ThreadScanner
         /// </summary>
         internal static string ExtractImportantLines(string url, int page, string html) => ExtractImportantLines(url, page, html, out _);
 
+        /// <param name="html">The page after <see cref="SmogonPages.BreakLines"/>, or its stored lines.</param>
         /// <param name="hasPairings">Whether the page holds pairings that later replay posts can belong to; see <see cref="HasPairings"/>.</param>
         internal static string ExtractImportantLines(string url, int page, string html, out bool hasPairings)
         {
