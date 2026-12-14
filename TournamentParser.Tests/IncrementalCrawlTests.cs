@@ -492,6 +492,128 @@ namespace TournamentParser.Tests
             Assert.That(threads.Values.SelectMany(urls => urls).Count(url => url == moved.Url), Is.EqualTo(1));
         }
 
+        /// <summary>
+        /// Two runs over a thread that moves from Tour Alpha to Tour Beta in between. Its latest post is older than everything on
+        /// the part of Tour Beta's listing that the second run reads. Returns the thread and the two forums after the first run.
+        /// </summary>
+        private (FakeForum.Thread Thread, FakeForum.Forum Alpha, FakeForum.Forum Beta) OldThreadBeforeItsMove()
+        {
+            var section = Section("Tournaments", Tournaments);
+            var alpha = Sub(section, "Tour Alpha", TourAlpha);
+            var beta = Sub(section, "Tour Beta", TourBeta);
+            var thread = TourThread(1, 1, OldStart);
+            alpha.Threads.Add(thread);
+            alpha.Threads.Add(TourThread(2, 1, OldStart.AddDays(50)));
+            beta.Threads.AddRange(Enumerable.Range(10, 9).Select(id => TourThread(id, 1, OldStart.AddDays(id))));
+            Crawl();
+
+            alpha.Threads.Remove(thread);
+            alpha.Threads.Add(TourThread(3, 1, OldStart.AddDays(60)));
+            return (thread, alpha, beta);
+        }
+
+        private IReadOnlyCollection<long> UnlistedThreads() => CrawlStateRepair.FindUnlistedThreads(_cache, _cache.Store.Keys.ToList());
+
+        [Test]
+        public void MovedThread_BehindTheReadPartOfTheNewListing_IsFoundThroughItsPage()
+        {
+            var (moved, alpha, beta) = OldThreadBeforeItsMove();
+            beta.Threads.Add(moved);
+            beta.Threads.Add(TourThread(4, 1, OldStart.AddDays(70)));
+            var threads = Crawl();
+
+            Assert.That(threads[Url(TourAlpha)], Has.None.EqualTo(moved.Url));
+            Assert.That(threads[Url(TourBeta)], Has.One.EqualTo(moved.Url));
+            Assert.That(Requests.Count(url => url == moved.Url), Is.EqualTo(1));
+            Assert.That(Requests, Has.None.EqualTo(beta.PageUrl(2)));
+
+            alpha.Threads.Add(TourThread(5, 1, OldStart.AddDays(80)));
+            beta.Threads.Add(TourThread(6, 1, OldStart.AddDays(90)));
+            threads = Crawl();
+            Assert.That(threads[Url(TourBeta)], Has.One.EqualTo(moved.Url));
+            Assert.That(Requests, Has.None.EqualTo(moved.Url));
+        }
+
+        [TestCase("deleted")]
+        [TestCase("merged")]
+        [TestCase("moved to a forum that is not scanned")]
+        public void ThreadThatLeftTheScannedForums_DropsOut(string how)
+        {
+            var (thread, alpha, _) = OldThreadBeforeItsMove();
+            _forum.Serve(_http);
+            if (how == "deleted")
+            {
+                _http.MapStatus(thread.Url, HttpStatusCode.NotFound);
+            }
+            else
+            {
+                var shown = how == "merged" ? alpha.Threads[0] : thread;
+                var forum = how == "merged" ? alpha : new FakeForum.Forum { Title = "Elsewhere", Path = "/forums/forums/elsewhere.999/" };
+                _http.Map(thread.Url, FakeForum.ThreadPage(shown, 1, forum));
+            }
+            var threads = Crawl();
+
+            Assert.That(threads.Values.SelectMany(urls => urls), Has.None.EqualTo(thread.Url).And.One.EqualTo(alpha.Threads[0].Url));
+            Assert.That(Requests.Count(url => url == thread.Url), Is.EqualTo(1));
+            Assert.That(UnlistedThreads(), Is.Empty, "it is not looked for again");
+        }
+
+        [Test]
+        public void MovedThread_WhosePageCannotBeRead_StaysUntilItIsFound()
+        {
+            var (moved, alpha, beta) = OldThreadBeforeItsMove();
+            beta.Threads.Add(moved);
+            _http.BeforeResponse = url => { if (url == moved.Url) { _http.MapStatus(url, HttpStatusCode.InternalServerError); } };
+            Assert.That(Crawl()[Url(TourAlpha)], Has.One.EqualTo(moved.Url));
+
+            _http.BeforeResponse = null;
+            alpha.Threads.Add(TourThread(5, 1, OldStart.AddDays(80)));
+            var threads = Crawl();
+            Assert.That(threads[Url(TourAlpha)], Has.None.EqualTo(moved.Url));
+            Assert.That(threads[Url(TourBeta)], Has.One.EqualTo(moved.Url));
+        }
+
+        [Test]
+        public void MovedThread_IntoAForumOfAnEarlierCall_IsReturnedInTheSameRun()
+        {
+            var tournaments = Section("Tournaments", Tournaments);
+            tournaments.Threads.AddRange(Enumerable.Range(10, 9).Select(id => TourThread(id, 1, OldStart.AddDays(id))));
+            var metagames = Section("Smogon Metagames", TourGamma);
+            var moved = TourThread(1, 1, OldStart);
+            metagames.Threads.AddRange([moved, TourThread(2, 1, OldStart.AddDays(50))]);
+            Crawl();
+            Crawl("Smogon Metagames");
+
+            metagames.Threads.Remove(moved);
+            metagames.Threads.Add(TourThread(3, 1, OldStart.AddDays(60)));
+            tournaments.Threads.Add(moved);
+            _forum.Serve(_http);
+            var collector = new SmogonThreadCollector(_cache, Options());
+            var first = collector.GetGeneralThreadsForForums("Tournaments").Result;
+            var second = collector.GetGeneralThreadsForForums("Smogon Metagames").Result;
+
+            Assert.That(first.Values.SelectMany(urls => urls), Has.None.EqualTo(moved.Url));
+            Assert.That(second[Url(Tournaments)], Is.EqualTo(new[] { moved.Url }));
+            Assert.That(second[Url(TourGamma)], Has.None.EqualTo(moved.Url));
+        }
+
+        /// <summary>Until 3.3.4, a thread that dropped out of a listing was in no forum's list any more.</summary>
+        [Test]
+        public void ThreadThatNoForumLists_IsFoundAgain()
+        {
+            var (lost, _, beta) = OldThreadBeforeItsMove();
+            beta.Threads.Add(lost);
+            var store = new CrawlStateStore(_cache);
+            var state = store.GetForum(Url(TourAlpha))!;
+            state.Threads.Remove(lost.Id);
+            store.SetForum(Url(TourAlpha), state);
+
+            Assert.That(UnlistedThreads(), Is.EqualTo(new[] { lost.Id }));
+            var threads = Crawl(options: Options(o => o.UnlistedThreads = UnlistedThreads()));
+            Assert.That(threads[Url(TourBeta)], Has.One.EqualTo(lost.Url));
+            Assert.That(UnlistedThreads(), Is.Empty);
+        }
+
         [Test]
         public void BotCheck_StopsTheCrawl_AndTheNextRunReadsTheThread()
         {

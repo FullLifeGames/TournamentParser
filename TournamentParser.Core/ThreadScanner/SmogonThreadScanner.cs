@@ -338,9 +338,14 @@ namespace TournamentParser.ThreadScanner
             }
         }
 
+        /// <summary>
+        /// Whether pairings are read from the current line: it is in a post that can hold them. The head of a page repeats the
+        /// start of its first post as a preview, outside of any post.
+        /// </summary>
         private static bool IsReplayCollectionPost(string url, LineDataHandler lineDataHandler)
         {
-            return lineDataHandler.PostNumber == 1 || lineDataHandler.PostNumber == 2 || IsReplayThread(url);
+            return lineDataHandler.PostStarted
+                && (lineDataHandler.PostNumber == 1 || lineDataHandler.PostNumber == 2 || IsReplayThread(url));
         }
 
         private TournamentMatch DetermineMatch(string line, string strippedLine, Thread thread, Dictionary<string, List<TournamentMatch>> currentlyUserToMatch, LineDataHandler lineDataHandler)
@@ -756,7 +761,8 @@ namespace TournamentParser.ThreadScanner
         /// <summary>
         /// All tokens of <paramref name="text"/> that are enclosed by spaces on both sides,
         /// so that <c>set.Contains(x)</c> is equivalent to <c>text.Contains(" " + x + " ")</c>
-        /// for any space-free <paramref name="text"/> token x.
+        /// for any space-free <paramref name="text"/> token x. Two spaces in a row, as between the tags of a page since
+        /// 2026-12-14, enclose no token: an empty one would name the user with the empty name that some pairing lines make.
         /// </summary>
         private static HashSet<string> GetInnerTokens(string text)
         {
@@ -764,7 +770,10 @@ namespace TournamentParser.ThreadScanner
             var innerTokens = new HashSet<string>();
             for (var i = 1; i < tokens.Length - 1; i++)
             {
-                innerTokens.Add(tokens[i]);
+                if (tokens[i].Length > 0)
+                {
+                    innerTokens.Add(tokens[i]);
+                }
             }
             return innerTokens;
         }

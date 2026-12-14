@@ -289,6 +289,17 @@ namespace TournamentParser.Tests
         }
 
         [Test]
+        public void ReplayPostOutsideThePairings_AUserWithoutANameIsNoOpponent()
+        {
+            // "Alice vs. ," makes a user with an empty name; the page has two spaces between its tags.
+            var opponents = OpponentsOfReplayPosts(["Bob", "Carol", ","],
+                "won vs Bob ggs",
+                "won, gg");
+
+            Assert.That(opponents, Is.EqualTo(new[] { "bob", null }));
+        }
+
+        [Test]
         public void ReplayPostOutsideThePairings_ThoseWhoReactedToThePostAreNoOpponents()
         {
             const string url = "https://www.smogon.com/forums/threads/reaction-tour.4545/";
@@ -312,6 +323,25 @@ namespace TournamentParser.Tests
 
             var game = scanner.NameUserTranslation["alice"].Matches.Single(m => m.Replays.Count > 0);
             Assert.That(game.SecondUser, Is.Null);
+        }
+
+        [Test]
+        public void ReplayThread_ThePreviewInThePageHeadHoldsNoPairings()
+        {
+            const string url = "https://www.smogon.com/forums/threads/tour-replays.4747/";
+            var page = SyntheticPages.ThreadPage("Tour - Replays",
+                [new() { Author = "TourHost", UserId = 900, BodyLines = { "Ann vs Bob", "Cat vs Dan", "Eve vs Fay" } }]);
+            page = page.Replace("<html>", "<html> <meta name=\"description\" content=\"Ann vs Bob\nCat vs Dan\nEve vs...\" />");
+            var fake = new FakeHttpMessageHandler();
+            fake.Map(url, page);
+            Common.HttpClient = new HttpClient(fake);
+
+            var scanner = new SmogonThreadScanner();
+            Assert.That(scanner.AnalyzeTopic(url, CancellationToken.None).Result, Is.Not.Null);
+
+            Assert.That(scanner.NameUserTranslation.Keys, Is.EquivalentTo(new[] { "ann", "bob", "cat", "dan", "eve", "fay", "tourhost" }));
+            Assert.That(scanner.Users.SelectMany(user => user.Matches).Select(match => match.PostDate),
+                Is.EqualTo(Enumerable.Repeat(new DateTime(2021, 3, 22, 0, 15, 0), 6)));
         }
 
         [Test]

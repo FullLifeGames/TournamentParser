@@ -12,7 +12,7 @@ namespace TournamentParser.Core.Data
         public bool PostStarted { get; set; }
         public int PostLikes { get; set; }
         public int PostNumber { get; set; }
-        public DateTime PostDate { get; set; } = DateTime.Now;
+        public DateTime PostDate { get; set; }
         public string PostedBy { get; set; } = "";
         public string LastLine { get; set; } = "";
         public string PostLink { get; set; } = "";

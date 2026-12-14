@@ -301,6 +301,23 @@ namespace TournamentParser.Util
             return match.Success && long.TryParse(match.Groups[1].Value, out threadId);
         }
 
+        [GeneratedRegex("<link rel=\"canonical\" href=\"([^\"]+)\"")]
+        private static partial Regex CanonicalLinkRegex();
+
+        /// <summary>The ID of the thread that page 1 of a thread shows, which is another one for a merged thread; null if it names none.</summary>
+        public static long? GetShownThreadId(string html) =>
+            CanonicalLinkRegex().Match(html) is { Success: true } link && TryGetThreadId(link.Groups[1].Value, out var threadId) ? threadId : null;
+
+        [GeneratedRegex("<ul class=\"p-breadcrumbs\\b.*?</ul>", RegexOptions.Singleline)]
+        private static partial Regex BreadcrumbsRegex();
+
+        [GeneratedRegex("<a href=\"(?:https://www\\.smogon\\.com)?(/forums/forums/[^\"]+)\"")]
+        private static partial Regex ForumLinkRegex();
+
+        /// <summary>The URL of the forum a thread page belongs to, the last one of its breadcrumbs; null if it shows none.</summary>
+        public static string? GetForumOfThread(string html) =>
+            ForumLinkRegex().Matches(BreadcrumbsRegex().Match(html).Value).LastOrDefault() is { } forum ? Common.SmogonBaseUrl + forum.Groups[1].Value : null;
+
         /// <summary>
         /// The thread title of a line containing <see cref="TitleMarker"/>, cut out the way the scanner does it
         /// (text after any prefix label), HTML-decoded so that it compares to the title of a forum listing.

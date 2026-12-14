@@ -42,6 +42,9 @@ namespace TournamentParser.ThreadCollector
         /// </summary>
         private const int DirectReadLimit = 5;
 
+        /// <summary>A run looks for at most this many threads that dropped out of a listing; the others keep their place until a later run.</summary>
+        private const int MaxThreadsLookedFor = 50;
+
         /// <summary>
         /// Posts are assumed to be in Smogon's search index this long after they were made. A thread whose latest post is
         /// younger than this when the search starts is read as if there were no search.
@@ -55,6 +58,9 @@ namespace TournamentParser.ThreadCollector
         // A collector instance is one run: forums and threads are handled once, even if several calls reach them.
         private readonly HashSet<string> _visitedForums = [];
         private readonly HashSet<long> _returnedThreads = [];
+        // Threads that no listing shows any more, to the forum whose listing showed them last; see FindUnlistedThreadsAsync.
+        private readonly Dictionary<long, string> _unlistedThreads = [];
+        private int _threadsLookedFor;
         // The forums the calls started at, in call order: the tops of the forum tree.
         private readonly List<string> _roots = [];
         private string? _forumIndex;
@@ -75,6 +81,13 @@ namespace TournamentParser.ThreadCollector
             _store = store;
             _options = options ?? new CollectorOptions();
             _postSearch = new PostSearch(GetPageAsync);
+            foreach (var threadId in _options.UnlistedThreads)
+            {
+                if (_store.GetThread(threadId) is ThreadCrawlState thread)
+                {
+                    _unlistedThreads[threadId] = thread.ForumUrl;
+                }
+            }
         }
 
         /// <summary>Requests sent by this collector (retries inside the HTTP handler not counted).</summary>
@@ -197,7 +210,81 @@ namespace TournamentParser.ThreadCollector
                 await VisitForumAsync(root.Url, root.LatestPostTimestamp, titles.GetValueOrDefault(root.Url), forums,
                     covered ? search : null, covered ? search!.StartedAt : started).ConfigureAwait(false);
             }
+            await FindUnlistedThreadsAsync(forums).ConfigureAwait(false);
             return GetStoredThreads(forums);
+        }
+
+        /// <summary>
+        /// Reads where the threads are that no listing shows any more. A moved thread keeps its date, so the new forum can list it
+        /// far behind the threads that a run reads there. Its page names the forum it is in now, which lists it from then on.
+        /// Until that page was read, the thread stays in the list of its old forum. Deleted and merged threads, and those moved to
+        /// a forum that is not scanned, drop out.
+        /// </summary>
+        /// <param name="forums">The forums of this call; gets a forum of an earlier call that such a thread is in now.</param>
+        private async Task FindUnlistedThreadsAsync(List<string> forums)
+        {
+            int moved = 0, gone = 0;
+            foreach (var (threadId, oldForumUrl) in _unlistedThreads.OrderBy(thread => thread.Key).ToList())
+            {
+                // A listing read after the old forum's showed it.
+                if (_store.GetThread(threadId) is not ThreadCrawlState thread || thread.ForumUrl != oldForumUrl)
+                {
+                    _unlistedThreads.Remove(threadId);
+                    continue;
+                }
+                if (_threadsLookedFor >= MaxThreadsLookedFor)
+                {
+                    break;
+                }
+                _threadsLookedFor++;
+                _unlistedThreads.Remove(threadId);
+                var (site, failure) = await GetThreadPageAsync(thread.Url).ConfigureAwait(false);
+                string? forumUrl = null;
+                if (failure == null)
+                {
+                    var shownThreadId = SmogonPages.GetShownThreadId(site!);
+                    forumUrl = SmogonPages.GetForumOfThread(site!);
+                    if (shownThreadId == null || forumUrl == null)
+                    {
+                        Console.WriteLine($"{thread.Url} does not show its forum and stays in {oldForumUrl}");
+                        continue;
+                    }
+                    // A merged thread leads to the thread that has its posts now.
+                    forumUrl = shownThreadId == threadId ? forumUrl : null;
+                }
+                else if (failure != ThreadUpdate.Gone)
+                {
+                    continue;
+                }
+
+                var forum = forumUrl == null ? null : _store.GetForum(forumUrl);
+                if (forum != null)
+                {
+                    forum.Threads[threadId] = thread.Url;
+                    _store.SetForum(forumUrl!, forum);
+                    thread.ForumUrl = forumUrl!;
+                    if (_visitedForums.Contains(forumUrl!) && !forums.Contains(forumUrl!))
+                    {
+                        forums.Add(forumUrl!);
+                    }
+                    moved++;
+                }
+                else
+                {
+                    thread.Gone = true;
+                    gone++;
+                }
+                _store.SetThread(threadId, thread);
+                if (forumUrl != oldForumUrl && _store.GetForum(oldForumUrl) is ForumCrawlState oldForum && oldForum.Threads.Remove(threadId))
+                {
+                    _store.SetForum(oldForumUrl, oldForum);
+                }
+                Console.WriteLine($"{thread.Url} left {oldForumUrl}: {(forum != null ? "now in " + forumUrl : "gone")}");
+            }
+            if (moved + gone > 0)
+            {
+                Console.WriteLine($"{moved} thread(s) found in another listing's forum, {gone} gone");
+            }
         }
 
         private async Task<string> GetForumIndexAsync()
@@ -408,11 +495,18 @@ namespace TournamentParser.ThreadCollector
 
             if (walkedAllPages)
             {
-                // Threads missing from a complete listing were deleted or moved away.
+                // Threads missing from a complete listing were deleted or moved away. Those with stored pages are looked for first.
                 foreach (var threadId in forum.Threads.Keys.Where(id => !seen.Contains(id)).ToList())
                 {
-                    forum.Threads.Remove(threadId);
                     forum.RetryThreads.Remove(threadId);
+                    if (_store.GetThread(threadId) is { HasContent: true } thread && thread.ForumUrl == url)
+                    {
+                        _unlistedThreads[threadId] = url;
+                    }
+                    else
+                    {
+                        forum.Threads.Remove(threadId);
+                    }
                 }
             }
 
