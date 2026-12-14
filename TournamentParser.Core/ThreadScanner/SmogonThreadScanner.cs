@@ -338,9 +338,14 @@ namespace TournamentParser.ThreadScanner
             }
         }
 
+        /// <summary>
+        /// Whether pairings are read from the current line: it is in a post that can hold them. The head of a page repeats the
+        /// start of its first post as a preview, outside of any post.
+        /// </summary>
         private static bool IsReplayCollectionPost(string url, LineDataHandler lineDataHandler)
         {
-            return lineDataHandler.PostNumber == 1 || lineDataHandler.PostNumber == 2 || IsReplayThread(url);
+            return lineDataHandler.PostStarted
+                && (lineDataHandler.PostNumber == 1 || lineDataHandler.PostNumber == 2 || IsReplayThread(url));
         }
 
         private TournamentMatch DetermineMatch(string line, string strippedLine, Thread thread, Dictionary<string, List<TournamentMatch>> currentlyUserToMatch, LineDataHandler lineDataHandler)

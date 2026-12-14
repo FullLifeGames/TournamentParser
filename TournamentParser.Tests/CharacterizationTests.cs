@@ -326,6 +326,25 @@ namespace TournamentParser.Tests
         }
 
         [Test]
+        public void ReplayThread_ThePreviewInThePageHeadHoldsNoPairings()
+        {
+            const string url = "https://www.smogon.com/forums/threads/tour-replays.4747/";
+            var page = SyntheticPages.ThreadPage("Tour - Replays",
+                [new() { Author = "TourHost", UserId = 900, BodyLines = { "Ann vs Bob", "Cat vs Dan", "Eve vs Fay" } }]);
+            page = page.Replace("<html>", "<html> <meta name=\"description\" content=\"Ann vs Bob\nCat vs Dan\nEve vs...\" />");
+            var fake = new FakeHttpMessageHandler();
+            fake.Map(url, page);
+            Common.HttpClient = new HttpClient(fake);
+
+            var scanner = new SmogonThreadScanner();
+            Assert.That(scanner.AnalyzeTopic(url, CancellationToken.None).Result, Is.Not.Null);
+
+            Assert.That(scanner.NameUserTranslation.Keys, Is.EquivalentTo(new[] { "ann", "bob", "cat", "dan", "eve", "fay", "tourhost" }));
+            Assert.That(scanner.Users.SelectMany(user => user.Matches).Select(match => match.PostDate),
+                Is.EqualTo(Enumerable.Repeat(new DateTime(2021, 3, 22, 0, 15, 0), 6)));
+        }
+
+        [Test]
         public void PairingsWithoutALineBreakBetweenThem_AreAllFound()
         {
             var page = SyntheticPages.ThreadPage("Tour", [new() { Author = "TourHost", UserId = 900, BodyLines = { "Ann vs Bob", "Cat vs Dan" } }]);

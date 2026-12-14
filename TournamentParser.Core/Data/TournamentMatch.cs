@@ -16,8 +16,9 @@ namespace TournamentParser.Data
         public Thread? Thread { get; set; }
         [JsonProperty("d")]
         public bool Finished { get; set; }
+        /// <summary>The date of the post, as Smogon shows it; <see cref="DateTime.MinValue"/> if none could be read.</summary>
         [JsonProperty("p")]
-        public DateTime PostDate { get; set; } = DateTime.Now;
+        public DateTime PostDate { get; set; }
 
         [JsonProperty("w")]
         public string? Winner { get; set; }
