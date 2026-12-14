@@ -5,8 +5,8 @@ using System.Text;
 namespace TournamentParser.Tests.TestSupport
 {
     /// <summary>
-    /// Builds minimal XenForo-shaped thread pages containing exactly the line
-    /// markers SmogonThreadScanner keys on, in Smogon's markup since 2026-11-24 (dates: 2026-12-13).
+    /// Builds minimal XenForo-shaped thread pages containing exactly the
+    /// markers SmogonThreadScanner keys on, in Smogon's markup since 2026-12-14: line breaks only inside the text of a post.
     /// </summary>
     public static class SyntheticPages
     {
@@ -19,45 +19,42 @@ namespace TournamentParser.Tests.TestSupport
             /// <summary>e.g. "Mar 22, 2021 at 12:15 AM" (US Eastern time, as Smogon shows it)</summary>
             public string DateTitle { get; set; } = "Mar 22, 2021 at 12:15 AM";
             public List<string> BodyLines { get; set; } = new();
+            /// <summary>Names of the users who reacted to the post.</summary>
+            public List<string> Reactions { get; set; } = new();
         }
 
         public static string ThreadPage(string title, IEnumerable<Post> posts, int totalPages = 1, bool locked = false, int currentPage = 1)
         {
             var sb = new StringBuilder();
-            sb.Append("<html>\n");
-            sb.Append($"<h1 class=\"p-title-value\">{title}</h1>\n");
+            sb.Append($"<html> <div class=\"p-title \"><h1 class=\"p-title-value\">{title}</h1> </div> ");
             if (locked)
             {
-                sb.Append("\t\t\t\t\t\t<dd class=\"blockStatus-message blockStatus-message--locked\">\n");
-                sb.Append("\t\t\t\t\t\t\tNot open for further replies.\n");
-                sb.Append("\t\t\t\t\t\t</dd>\n");
+                sb.Append("<dl class=\"blockStatus\"><dd class=\"blockStatus-message blockStatus-message--locked\"> Not open for further replies. </dd> </dl>");
             }
             if (totalPages > 1)
             {
-                sb.Append("<nav class=\"pageNavWrapper pageNavWrapper--mixed\">\n");
-                sb.Append(string.Join("", Enumerable.Range(1, totalPages)
+                sb.Append("<nav class=\"pageNavWrapper pageNavWrapper--mixed\"> ");
+                sb.Append(string.Join("  ", Enumerable.Range(1, totalPages)
                     .Select(p => $"<li class=\"pageNav-page{(p == currentPage ? " pageNav-page--current " : "")}\"><a href=\"/threads/x/page-{p}\">{p}</a></li>")));
-                sb.Append('\n');
-                sb.Append("</nav>\n");
+                sb.Append(" </nav>");
             }
             foreach (var (post, index) in posts.Select((post, index) => (post, index)))
             {
-                var lowerName = post.Author.ToLower().Replace(" ", "-");
-                sb.Append("\t<article class=\"message js-post  \"\n");
-                sb.Append($"\t\tdata-author=\"{post.Author}\"\n");
-                sb.Append($"\t\tid=\"js-post-{(post.PostId > 0 ? post.PostId : index + 1)}\"\n");
-                sb.Append("\t<header class=\"message-attribution message-attribution--split\">\n");
-                sb.Append(TimeTag("u-dt", post.DateTitle)).Append('\n');
-                sb.Append($"\t\t\t<h4 class=\"message-name\"><member-tooltip><a href=\"/forums/members/{lowerName}.{post.UserId}/\" class=\"username \" dir=\"auto\" data-user-id=\"{post.UserId}\">{post.Author}</a></member-tooltip></h4>\n");
-                sb.Append("\t\t<quotable-text class=\"message-body\">\n");
-                foreach (var bodyLine in post.BodyLines)
+                var id = post.PostId > 0 ? post.PostId : index + 1;
+                var member = $"/forums/members/{post.Author.ToLower().Replace(" ", "-")}.{post.UserId}/";
+                sb.Append($"  <article class=\"message js-post  \" id=\"js-post-{id}\" itemscope itemid=\"https://www.smogon.com/forums/posts/{id}/\"> <div class=\"message-inner\">");
+                sb.Append($"<h4 class=\"message-name\"><member-tooltip user-id=\"{post.UserId}\"><a href=\"{member}\" class=\"username \" dir=\"auto\"><span itemprop=\"name\">{post.Author}</span></a></member-tooltip></h4>");
+                sb.Append($"<header class=\"message-attribution message-attribution--split\"><ul>  <li class=\"u-concealed\"> <a href=\"/threads/x/post-{id}\" rel=\"nofollow\"> {TimeTag("u-dt", post.DateTitle)} </a> </li>  </ul></header>");
+                sb.Append("<div class=\"message-content\">  <lightbox-group><quotable-text class=\"message-body\"> <div itemprop=\"text\">  <div class=\"bbWrapper\">");
+                sb.Append(string.Join("<br />\n", post.BodyLines));
+                sb.Append("</div>  </div> </quotable-text> </lightbox-group>    </div> <footer class=\"message-footer\"><a href=\"#\" role=\"button\">Copy quote</a> ");
+                if (post.Reactions.Count > 0)
                 {
-                    sb.Append(bodyLine).Append('\n');
+                    sb.Append($"<div class=\"reactionsBar js-reactionsList is-active\"><span class=\"u-srOnly\">Reactions:</span><a class=\"reactionsBar-link\" href=\"/forums/posts/{id}/reactions\" rel=\"nofollow\">{string.Join(", ", post.Reactions.Select(name => $"<bdi>{name}</bdi>"))}</a> </div>");
                 }
-                sb.Append("\t\t</quotable-text>\n");
-                sb.Append("\t</article>\n");
+                sb.Append("</footer> </div> </article>");
             }
-            sb.Append("</html>\n");
+            sb.Append(" </html>");
             return sb.ToString();
         }
 

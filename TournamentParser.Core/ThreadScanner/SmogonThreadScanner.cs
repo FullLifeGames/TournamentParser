@@ -95,6 +95,7 @@ namespace TournamentParser.ThreadScanner
         /// </summary>
         internal static string ExtractImportantLines(string url, int page, string html) => ExtractImportantLines(url, page, html, out _);
 
+        /// <param name="html">The page after <see cref="SmogonPages.BreakLines"/>, or its stored lines.</param>
         /// <param name="hasPairings">Whether the page holds pairings that later replay posts can belong to; see <see cref="HasPairings"/>.</param>
         internal static string ExtractImportantLines(string url, int page, string html, out bool hasPairings)
         {
@@ -157,7 +158,7 @@ namespace TournamentParser.ThreadScanner
                 for (var pageCount = 1; pageCount <= pages; pageCount++)
                 {
                     var pageUrl = SmogonPages.PageUrl(url, pageCount);
-                    var site = await Common.HttpClient.GetStringAsync(pageUrl, ct).ConfigureAwait(false);
+                    var site = SmogonPages.BreakLines(await Common.HttpClient.GetStringAsync(pageUrl, ct).ConfigureAwait(false));
                     SmogonPages.EnsureThreadPage(site, pageUrl);
                     if (pageCount == 1)
                     {
@@ -222,7 +223,7 @@ namespace TournamentParser.ThreadScanner
             var keepLine = true;
             if (line.Contains("\"articleBody\": \"")
                 || (line.Contains("\"text\": \"") && line.TrimStart().StartsWith("\"text\": \""))
-                || line.TrimStart().StartsWith("{\"@context\""))
+                || line.Contains("{\"@context\""))
             {
                 // XenForo's JSON-LD block inlines the whole first post as a single line;
                 // the field used to be called "articleBody" and is now called "text". Since 2026-11-24 the block is one line.
@@ -324,7 +325,8 @@ namespace TournamentParser.ThreadScanner
                 }
             }
 
-            if (lineDataHandler.TakePost && !line.Contains("/likes\""))
+            // The names of those who reacted to the post are no part of its text.
+            if (lineDataHandler.TakePost && !line.Contains("/likes\"") && !line.Contains("class=\"reactionsBar-link\""))
             {
                 lineDataHandler.FullPost = lineDataHandler.FullPost.Append(line).Append('\n');
                 keepLine = true;

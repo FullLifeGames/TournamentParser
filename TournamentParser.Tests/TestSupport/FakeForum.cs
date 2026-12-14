@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 namespace TournamentParser.Tests.TestSupport
 {
     /// <summary>
-    /// A small Smogon forum in its markup since 2026-11-24 (dates: 2026-12-13): forum index, forum listings (sorted by latest
+    /// A small Smogon forum in its markup since 2026-12-14: forum index, forum listings (sorted by latest
     /// post, with their subforums) and thread pages. Change the model between runs and call <see cref="Serve"/> again to publish the new state.
     /// </summary>
     public class FakeForum
@@ -72,6 +72,9 @@ namespace TournamentParser.Tests.TestSupport
 
         public static string ToDateTitle(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), Eastern)
             .ToString("MMM d, yyyy 'at' h:mm tt", CultureInfo.GetCultureInfo("en-US"));
+
+        /// <summary>Since 2026-12-14 a space stands for the line breaks between and inside the tags.</summary>
+        private static string WithoutLineBreaks(StringBuilder page) => Regex.Replace(page.ToString(), "\\s*\\n\\s*", " ");
 
         private long _nextPostId = 1;
 
@@ -228,7 +231,7 @@ namespace TournamentParser.Tests.TestSupport
                 sb.Append("\t</ul>\n</li>\n");
             }
             sb.Append("</ol>\n</body>\n</html>\n");
-            return sb.ToString();
+            return WithoutLineBreaks(sb);
         }
 
         public static long NodeId(Forum forum) => long.Parse(Regex.Match(forum.Path, @"\.(\d+)/$").Groups[1].Value);
@@ -243,7 +246,7 @@ namespace TournamentParser.Tests.TestSupport
                 AppendNode(sb, section, section.Descendants);
             }
             sb.Append("</div>\n</body>\n</html>\n");
-            return sb.ToString();
+            return WithoutLineBreaks(sb);
         }
 
         private int ListingPageCount(Forum forum) => Math.Max(1, (forum.Threads.Count(thread => !thread.Sticky) + ThreadsPerListingPage - 1) / ThreadsPerListingPage);
@@ -282,7 +285,7 @@ namespace TournamentParser.Tests.TestSupport
                 AppendThreadItem(sb, thread);
             }
             sb.Append("</div>\n</body>\n</html>\n");
-            return sb.ToString();
+            return WithoutLineBreaks(sb);
         }
 
         private static void AppendNode(StringBuilder sb, Forum forum, IEnumerable<Forum> subNodeLinks)

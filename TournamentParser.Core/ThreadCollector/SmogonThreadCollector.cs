@@ -845,7 +845,7 @@ namespace TournamentParser.ThreadCollector
             string site;
             try
             {
-                site = await GetPageAsync(pageUrl).ConfigureAwait(false);
+                site = SmogonPages.BreakLines(await GetPageAsync(pageUrl).ConfigureAwait(false));
             }
             catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden or HttpStatusCode.Gone)
             {

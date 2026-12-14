@@ -288,6 +288,47 @@ namespace TournamentParser.Tests
             Assert.That(opponents, Is.EqualTo(new[] { "ashketchum", "ashketchum" }));
         }
 
+        [Test]
+        public void ReplayPostOutsideThePairings_ThoseWhoReactedToThePostAreNoOpponents()
+        {
+            const string url = "https://www.smogon.com/forums/threads/reaction-tour.4545/";
+            var posts = new List<SyntheticPages.Post>
+            {
+                new() { Author = "TourHost", UserId = 900, BodyLines = { "Alice vs. Bob", "Alice vs. Carol" } },
+                new()
+                {
+                    Author = "Alice",
+                    UserId = 901,
+                    BodyLines = { "won, gg", "<a href=\"https://replay.pokemonshowdown.com/gen9ou-2\">replay</a>" },
+                    Reactions = { "Dave", "Carol", "Bob" },
+                },
+            };
+            var fake = new FakeHttpMessageHandler();
+            fake.Map(url, SyntheticPages.ThreadPage("Reaction Tour", posts));
+            Common.HttpClient = new HttpClient(fake);
+
+            var scanner = new SmogonThreadScanner();
+            Assert.That(scanner.AnalyzeTopic(url, CancellationToken.None).Result, Is.Not.Null);
+
+            var game = scanner.NameUserTranslation["alice"].Matches.Single(m => m.Replays.Count > 0);
+            Assert.That(game.SecondUser, Is.Null);
+        }
+
+        [Test]
+        public void PairingsWithoutALineBreakBetweenThem_AreAllFound()
+        {
+            var page = SyntheticPages.ThreadPage("Tour", [new() { Author = "TourHost", UserId = 900, BodyLines = { "Ann vs Bob", "Cat vs Dan" } }]);
+            Assert.That(page, Does.Contain("Ann vs Bob<br />\nCat vs Dan</div>  </div> </quotable-text>"));
+            var fake = new FakeHttpMessageHandler();
+            fake.Map(SyntheticThreadUrl, page.Replace("<br />\n", "<br />"));
+            Common.HttpClient = new HttpClient(fake);
+
+            var scanner = new SmogonThreadScanner();
+            Assert.That(scanner.AnalyzeTopic(SyntheticThreadUrl, CancellationToken.None).Result, Is.Not.Null);
+
+            Assert.That(scanner.NameUserTranslation.Keys, Is.EquivalentTo(new[] { "ann", "bob", "cat", "dan", "tourhost" }));
+        }
+
         /// <summary>
         /// The final of SCL VI (thread 3791358): the first post lists "vk vs SoulWind" twice, with the results and again in the
         /// template for predictions, and vk's replay post names no one but a word that is also a user ("OVER"). The pairing is
@@ -571,9 +612,10 @@ namespace TournamentParser.Tests
         }
 
         [Test]
-        [TestCase(false, TestName = "OltFixtureScan_JsonLdTextBlockDoesNotCreateGarbageUsers")]
-        [TestCase(true, TestName = "OltFixtureScan_OneLineJsonLdBlockIsSkipped")]
-        public void OltFixtureScan_JsonLdTextBlockDoesNotCreateGarbageUsers(bool oneLine)
+        [TestCase(false, false, TestName = "OltFixtureScan_JsonLdTextBlockDoesNotCreateGarbageUsers")]
+        [TestCase(true, false, TestName = "OltFixtureScan_OneLineJsonLdBlockIsSkipped")]
+        [TestCase(true, true, TestName = "OltFixtureScan_JsonLdBlockOnALineWithOtherTagsIsSkipped")]
+        public void OltFixtureScan_JsonLdTextBlockDoesNotCreateGarbageUsers(bool oneLine, bool withOtherTags)
         {
             // XenForo's JSON-LD block now exposes the first post as a one-line "text": "..."
             // field (formerly "articleBody"); it contains "x vs y" content and must not be
@@ -585,7 +627,12 @@ namespace TournamentParser.Tests
                 page = Regex.Replace(page, "(?<=application/ld\\+json\">\\s*)\\{[\\s\\S]*?\\}(?=\\s*</script>)", block => Regex.Replace(block.Value, "\\r?\\n\\s*", ""));
                 Assert.That(page, Does.Contain("{\"@context\""));
             }
-            Assert.That(SmogonThreadScanner.ExtractImportantLines(url, 1, page), Does.Not.Contain("schema.org"), "stored lines");
+            if (withOtherTags)
+            {
+                page = WithoutLineBreaks(page, " ");
+                Assert.That(page, Does.Contain("> <script type=\"application/ld+json\"> {\"@context\""));
+            }
+            Assert.That(SmogonThreadScanner.ExtractImportantLines(url, 1, SmogonPages.BreakLines(page)), Does.Not.Contain("schema.org"), "stored lines");
             var fake = new FakeHttpMessageHandler();
             fake.Map(url, page);
             Common.HttpClient = new HttpClient(fake);
@@ -773,6 +820,54 @@ namespace TournamentParser.Tests
             Assert.That(ScanSummary(ScanStored(storedMixed)), Is.EqualTo(ScanSummary(ScanStored(storedOld))));
         }
 
+        /// <summary>A page of an older markup as Smogon sends it since 2026-12-14: no line breaks outside the text of the posts.</summary>
+        private static string WithoutLineBreaks(string html, string betweenTags)
+        {
+            html = Regex.Replace(html, "<article class=\"message-body js-selectToQuote\">(.*?)<div class=\"js-selectToQuoteEnd\">&nbsp;</div>\\s*</article>",
+                "<quotable-text class=\"message-body\">$1</quotable-text>", RegexOptions.Singleline);
+            html = Regex.Replace(html, "\\sdata-author=\"[^\"]*\"", "");
+            html = Regex.Replace(html, "<h4 class=\"message-name\"><a href=\"([^\"]*)\"([^>]*?) data-user-id=\"(\\d+)\"[^>]*>(.*?)</a></h4>",
+                "<h4 class=\"message-name\"><member-tooltip user-id=\"$3\"><a href=\"$1\"$2>$4</a></member-tooltip></h4>");
+            var parts = Regex.Split(html, "(<div class=\"bbWrapper\">.*?</div>)(?=\\s*</div>\\s*</quotable-text>)", RegexOptions.Singleline);
+            return string.Concat(parts.Select((part, i) => i % 2 == 1 ? part
+                : Regex.Replace(Regex.Replace(part, ">\\s+<", ">" + betweenTags + "<"), "\\s*\\n\\s*", " ")));
+        }
+
+        [TestCase(" ")]
+        [TestCase("")]
+        public void UuOpenFixture_WithoutLineBreaksBetweenTheTags_GivesTheSameUsersAndMatches(string betweenTags)
+        {
+            var pages = UuOpenPages(markupOf20261114: true);
+            var before = ScanSummary(ScanUuOpen(pages));
+            var sent = pages.Select(page => WithoutLineBreaks(page, betweenTags)).ToList();
+
+            Assert.That(sent, Has.All.Contains("</article>" + betweenTags + "<article class=\"message js-post"), "two posts on one line");
+            Assert.That(ScanSummary(ScanUuOpen(sent)), Is.EqualTo(before));
+        }
+
+        [Test]
+        public void ThreadPageOf20261214_GivesThePairingAndItsReplays()
+        {
+            // Posts 1, 2 and 85 of the thread, shortened, with the page's JSON-LD block, which holds the text of post 1.
+            var fake = new FakeHttpMessageHandler();
+            fake.Map(FixtureThreadUrl, Fixture("ost-xvii-finals-2026-12-14-excerpt.html"));
+            Common.HttpClient = new HttpClient(fake);
+            var scanner = new SmogonThreadScanner();
+            var result = scanner.AnalyzeTopic(FixtureThreadUrl, CancellationToken.None).Result!;
+            var stored = new SmogonThreadScanner();
+            stored.AnalyzeTopic(FixtureThreadUrl, result.CollectedLinks, CancellationToken.None).Wait();
+
+            Assert.That(result.LastPost, Is.EqualTo(new DateTime(2021, 3, 28, 5, 58, 0)));
+            var full = ScanSummary(ScanFixtureThread(out _, out _));
+            foreach (var users in new[] { ScanSummary(scanner), ScanSummary(stored) })
+            {
+                Assert.That(users.Select(user => user[..user.IndexOf(' ')]), Is.EqualTo(new[] { "boat", "empo", "helpinghans", "lord_enz" }));
+                // Lord_Enz's own posts, which hold the id, are not in the excerpt.
+                Assert.That(users.Take(3), Is.SubsetOf(full), "the same users and matches as from the whole thread");
+            }
+            Assert.That(result.CollectedLinks[0], Does.Not.Contain("\"@context\"").And.Not.Contain("reactionsBar-link"));
+        }
+
         [Test]
         public void ThreadPageOf20261126_ReadsAuthorsAndPostDates()
         {
@@ -927,7 +1022,7 @@ namespace TournamentParser.Tests
             for (var page = 1; page <= 5; page++)
             {
                 Assert.That(
-                    SmogonThreadScanner.ExtractImportantLines(uuUrl, page, Fixture($"uu-open-xii-r2-page-{page}.html")),
+                    SmogonThreadScanner.ExtractImportantLines(uuUrl, page, SmogonPages.BreakLines(Fixture($"uu-open-xii-r2-page-{page}.html"))),
                     Is.EqualTo(uuResult.CollectedLinks[page - 1]), $"UU Open page {page}");
             }
         }
@@ -994,22 +1089,23 @@ namespace TournamentParser.Tests
         }
 
         // The second post loses one marker; today's case is the unknown start.
-        [TestCase("", "", null, TestName = "Posts in the markup since 2026-11-24")]
+        [TestCase("", "", null, TestName = "Posts in the markup since 2026-12-14")]
         [TestCase("<article class=\"message js-post", "<article class=\"message message--new js-post", "known start", TestName = "Post in an unknown markup")]
-        [TestCase("data-author=", "data-poster=", "data-author", TestName = "Post without data-author")]
+        [TestCase("<h4 class=\"message-name\">", "<h4 class=\"message-user\">", "author", TestName = "Post without its name line")]
         [TestCase("id=\"js-post-", "id=\"post-", "js-post-N", TestName = "Post without its id")]
         [TestCase("message-attribution--split", "message-attribution--new", "attribution header", TestName = "Post without the attribution header")]
         [TestCase("<time ", "<span ", "date", TestName = "Post without a date")]
         [TestCase("<dynamic-time timestamp=", "<dynamic-time ts=", "date", TestName = "Post with a date the scanner can't read")]
         [TestCase("<quotable-text class=\"message-body\">", "<div class=\"message-body\">", "body", TestName = "Post without a known body")]
-        [TestCase("\n\t</article>", "\n\t</div>", "end", TestName = "Post without its end")]
+        [TestCase("</article>", "</div>", "single end", TestName = "Post without its end")]
+        [TestCase("</quotable-text>", "</article></quotable-text>", "single end", TestName = "Post with two ends")]
         public void SmogonPages_EnsureThreadPage_NeedsEveryPostMarker(string marker, string replacement, string missing)
         {
             const string url = "https://www.smogon.com/forums/threads/x.1/";
             var post = new SyntheticPages.Post { Author = "Ann", UserId = 1, BodyLines = ["Ann vs Bob"] };
             var page = SyntheticPages.ThreadPage("Tour", [post, post]);
             var second = page.LastIndexOf("<article class=\"message js-post");
-            page = marker == "" ? page : page[..second] + page[second..].Replace(marker, replacement);
+            page = SmogonPages.BreakLines(marker == "" ? page : page[..second] + page[second..].Replace(marker, replacement));
 
             if (missing == null)
             {
@@ -1026,8 +1122,8 @@ namespace TournamentParser.Tests
             var pages = Directory.GetFiles(Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures"), "*.html")
                 .Select(path => (Name: Path.GetFileName(path), Html: File.ReadAllText(path)))
                 .Where(page => SmogonPages.HasTemplate(page.Html, "thread_view") || SmogonPages.HasTemplate(page.Html, "thread_view_type_poll")).ToList();
-            Assert.That(pages, Has.Count.EqualTo(18));
-            Assert.That(pages.Select(page => page.Name + ": " + SmogonPages.UnreadablePost(page.Html)), Has.All.EndsWith(": "));
+            Assert.That(pages, Has.Count.EqualTo(19));
+            Assert.That(pages.Select(page => page.Name + ": " + SmogonPages.UnreadablePost(SmogonPages.BreakLines(page.Html))), Has.All.EndsWith(": "));
         }
 
         [Test]
