@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Linq;
 using System.Net;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace TournamentParser.Util
@@ -47,6 +48,39 @@ namespace TournamentParser.Util
 
     internal static partial class SmogonPages
     {
+        // The parts of a thread page that the scanner reads as lines of their own. The last text line of a post ends before
+        // the closing tags around the text; the names of those who reacted are no text of the post.
+        [GeneratedRegex("<script type=\"application/ld\\+json\">.*?</script>|<h1 class=\"p-title-value\">.*?</h1>|<dd class=\"blockStatus-message\\b[^>]*>"
+            + "|<article\\b(?:[^>\"]|\"[^\"]*\")*>|</article>|<h4 class=\"message-name\">.*?</h4>|<header class=\"message-attribution\\b[^>]*>"
+            + "|<time\\b(?<=<a [^>]*>\\s*<time).*?</time>|<quotable-text\\b[^>]*>|(?:(?<=</div>\\s*)</div>\\s*)?</quotable-text>|<br ?/?>|<div class=\"reactionsBar\\b.*?</div>", RegexOptions.Singleline)]
+        private static partial Regex LinePartRegex();
+
+        /// <summary>
+        /// A thread page with the line breaks that the scanner needs. Since 2026-12-14 Smogon leaves out those between the tags,
+        /// so a line can hold the end of one post and the start of the next. Older pages have them already.
+        /// </summary>
+        public static string BreakLines(string html)
+        {
+            var lines = new StringBuilder(html.Length);
+            var end = 0;
+            foreach (Match part in LinePartRegex().Matches(html))
+            {
+                lines.Append(html, end, part.Index - end);
+                end = part.Index + part.Length;
+                var before = html.AsSpan(0, part.Index).TrimEnd(" \t");
+                if (!part.ValueSpan.StartsWith("<br") && !before.IsEmpty && before[^1] != '\n')
+                {
+                    lines.Append(part.ValueSpan.SequenceEqual("</article>") ? "\n\t" : "\n");
+                }
+                lines.Append(part.ValueSpan);
+                if (end < html.Length && html[end] != '\n')
+                {
+                    lines.Append('\n');
+                }
+            }
+            return lines.Append(html, end, html.Length - end).ToString();
+        }
+
         /// <summary>
         /// Start of a post until 2026-11-13. <see cref="ThreadScanner.SmogonThreadScanner"/> keeps these lines when it
         /// stores a page, so pages stored before then carry this form.
@@ -85,8 +119,11 @@ namespace TournamentParser.Util
         public static bool IsPostBodyStart(string line) =>
             line.Contains("<article class=\"message-body js-selectToQuote\">") || line.Contains("<quotable-text class=\"message-body\">");
 
+        [GeneratedRegex("<time\\b[^>]*?\\stitle=\"([^\"]*)\"")]
+        private static partial Regex PostDateRegex();
+
         /// <summary>Whether the line holds the &lt;time&gt; tag that the scanner reads the post date from, after the attribution header.</summary>
-        public static bool IsPostDateLine(string line) => line.Contains("<time") && line.Contains("title=\"");
+        public static bool IsPostDateLine(string line) => PostDateRegex().IsMatch(line);
 
         /// <summary>
         /// The date of a <see cref="IsPostDateLine"/> line as Smogon shows it (see <see cref="ToDisplayTime"/>); null if none can
@@ -95,13 +132,13 @@ namespace TournamentParser.Util
         /// </summary>
         public static DateTime? GetPostDate(string line)
         {
-            var title = line[(line.IndexOf("title=\"") + "title=\"".Length)..];
-            title = title[..title.IndexOf('"')].Replace("at ", "");
+            var time = PostDateRegex().Match(line);
+            var title = time.Groups[1].Value.Replace("at ", "");
             if (DateTime.TryParseExact(title, "MMM d, yyyy h:mm tt", CultureInfo.GetCultureInfo("en-US"), DateTimeStyles.None, out var date))
             {
                 return date;
             }
-            return GetTimestamp(line, line.IndexOf("<time")) is long timestamp ? ToDisplayTime(timestamp) : null;
+            return GetTimestamp(line, time.Index) is long timestamp ? ToDisplayTime(timestamp) : null;
         }
 
         private static readonly TimeZoneInfo DisplayTimeZone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
@@ -131,12 +168,12 @@ namespace TournamentParser.Util
                 var header = lines.FindIndex(line => line.Contains(AttributionMarker));
                 var date = header == -1 ? null : lines.Skip(header + 1).FirstOrDefault(IsPostDateLine);
                 var missing = !IsPostStart(lines[0]) ? "known start (" + lines[0].Trim() + ")"
-                    : !post.Contains(AuthorMarker) && !lines.Any(line => AuthorLineRegex().IsMatch(line)) ? "author (data-author or name line)"
+                    : !lines.Skip(1).Any(line => line.Contains(AuthorMarker) || AuthorLineRegex().IsMatch(line)) ? "author (data-author or name line)"
                     : !PostIdRegex().IsMatch(post) ? "id=\"js-post-N\""
                     : header == -1 ? "attribution header"
                     : date == null || GetPostDate(date) == null ? "date"
                     : !lines.Any(IsPostBodyStart) ? "known body"
-                    : !lines.Any(line => line.StartsWith(PostEnd)) ? "end"
+                    : lines.Count(line => line.StartsWith(PostEnd)) != 1 ? "single end"
                     : null;
                 if (missing != null)
                 {
