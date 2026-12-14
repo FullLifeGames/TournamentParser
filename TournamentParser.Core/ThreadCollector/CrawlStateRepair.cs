@@ -16,6 +16,31 @@ namespace TournamentParser.ThreadCollector
         public const string KeyPrefix = CrawlStateStore.KeyPrefix;
 
         /// <summary>
+        /// The stored threads with pages that no stored forum lists, for <see cref="CollectorOptions.UnlistedThreads"/>; without
+        /// those known to be gone. <paramref name="keys"/> are the keys of <paramref name="cache"/>, others are skipped.
+        /// </summary>
+        public static IReadOnlyCollection<long> FindUnlistedThreads(IDistributedCache cache, IEnumerable<string> keys)
+        {
+            var store = new CrawlStateStore(cache);
+            var threads = new HashSet<long>();
+            var listed = new HashSet<long>();
+            foreach (var key in keys)
+            {
+                if (key.StartsWith(CrawlStateStore.ForumKeyPrefix, StringComparison.Ordinal))
+                {
+                    listed.UnionWith(store.GetForum(key[CrawlStateStore.ForumKeyPrefix.Length..])?.Threads.Keys.AsEnumerable() ?? []);
+                }
+                else if (key.StartsWith(CrawlStateStore.ThreadKeyPrefix, StringComparison.Ordinal)
+                    && long.TryParse(key[CrawlStateStore.ThreadKeyPrefix.Length..], out var threadId))
+                {
+                    threads.Add(threadId);
+                }
+            }
+            threads.ExceptWith(listed);
+            return threads.Where(threadId => store.GetThread(threadId) is { HasContent: true, Gone: false }).Order().ToList();
+        }
+
+        /// <summary>
         /// Adds every stored thread to the forum whose listing showed it last (<see cref="ThreadCrawlState.ForumUrl"/>). The next
         /// run lists every forum once (NodeTimestamp 0, OpenThreadsLatestPost unknown) and searches from
         /// <paramref name="coveredUntil"/> on, or from an earlier CoveredUntil. <paramref name="keys"/> are the keys of

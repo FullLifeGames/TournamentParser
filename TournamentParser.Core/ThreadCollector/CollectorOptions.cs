@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Net.Http;
 
 namespace TournamentParser.ThreadCollector
@@ -28,6 +29,12 @@ namespace TournamentParser.ThreadCollector
         /// <see cref="Util.RequestBudgetExhaustedException"/> and the next run continues from there.
         /// </summary>
         public int MaxRequests { get; set; }
+
+        /// <summary>
+        /// Stored threads that no forum lists (<see cref="CrawlStateRepair.FindUnlistedThreads"/>); the run looks for them like for
+        /// the threads that drop out of a listing during the run. Until 3.3.4 these were dropped without a look.
+        /// </summary>
+        public IReadOnlyCollection<long> UnlistedThreads { get; set; } = [];
 
         /// <summary>HttpClient for all requests; defaults to <see cref="Util.Common.HttpClient"/>.</summary>
         public HttpClient? HttpClient { get; set; }

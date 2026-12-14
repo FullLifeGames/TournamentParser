@@ -104,14 +104,21 @@ namespace TournamentParser.Tests.TestSupport
                 {
                     for (var page = 1; page <= thread.Pages.Count; page++)
                     {
-                        http.Map(thread.PageUrl(page), ThreadPage(thread, page));
+                        http.Map(thread.PageUrl(page), ThreadPage(thread, page, forum));
                     }
                 }
             }
         }
 
-        public static string ThreadPage(Thread thread, int page) =>
-            SyntheticPages.ThreadPage(WebUtility.HtmlEncode(thread.Title), thread.Pages[page - 1], thread.Pages.Count, thread.Locked, page);
+        /// <param name="forum">The forum that the page names in its breadcrumbs.</param>
+        public static string ThreadPage(Thread thread, int page, Forum? forum = null)
+        {
+            var html = SyntheticPages.ThreadPage(WebUtility.HtmlEncode(thread.Title), thread.Pages[page - 1], thread.Pages.Count, thread.Locked, page);
+            return forum == null ? html : html.Replace("<html> ", $"<html> <link rel=\"canonical\" href=\"{thread.PageUrl(page)}\" /> "
+                + "<ul class=\"p-breadcrumbs \" itemscope>  <li itemprop=\"itemListElement\"> <a href=\"/forums/\" itemprop=\"item\"> <span itemprop=\"name\">Forums</span> </a> </li>  "
+                + "<li itemprop=\"itemListElement\"> <a href=\"/forums/forums/parent-forum.1/\" itemprop=\"item\"> <span itemprop=\"name\">Parent Forum</span> </a> </li>  "
+                + $"<li itemprop=\"itemListElement\"> <a href=\"{forum.Path}\" itemprop=\"item\"> <span itemprop=\"name\">{WebUtility.HtmlEncode(forum.Title)}</span> </a> </li>  </ul> ");
+        }
 
         /// <summary>Post IDs stay the same once given, like on XenForo.</summary>
         private void AssignPostIds()

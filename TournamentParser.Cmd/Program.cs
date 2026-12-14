@@ -95,22 +95,8 @@ if (repairCoveredUntil is DateTime repairUntil)
         Console.Error.WriteLine($"{CachePath} not found in {Environment.CurrentDirectory}.");
         return 1;
     }
-    // IDistributedCache cannot list its entries; the table of NeoSmart.Caching.Sqlite can.
-    var keys = new List<string>();
-    using (var connection = new SqliteConnection("Data Source=" + CachePath))
-    {
-        connection.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = "SELECT key FROM cache WHERE key LIKE $prefix";
-        command.Parameters.AddWithValue("$prefix", CrawlStateRepair.KeyPrefix + "%");
-        using var reader = command.ExecuteReader();
-        while (reader.Read())
-        {
-            keys.Add(reader.GetString(0));
-        }
-    }
-    var cache = new SqliteCache(new SqliteCacheOptions { MemoryOnly = false, CachePath = CachePath });
-    foreach (var line in CrawlStateRepair.RebuildForumThreads(cache, keys, repairUntil, dryRun))
+    var storedCache = new SqliteCache(new SqliteCacheOptions { MemoryOnly = false, CachePath = CachePath });
+    foreach (var line in CrawlStateRepair.RebuildForumThreads(storedCache, StoredKeys(), repairUntil, dryRun))
     {
         Console.WriteLine(line);
     }
@@ -123,16 +109,9 @@ Common.HttpClient = PoliteHttpMessageHandler.CreateClient(httpHandler);
 
 try
 {
-    var tournament = new SmogonParser(
-        new SqliteCache(
-            new SqliteCacheOptions()
-            {
-                MemoryOnly = false,
-                CachePath = CachePath,
-            }
-        ),
-        collectorOptions
-    );
+    var cache = new SqliteCache(new SqliteCacheOptions { MemoryOnly = false, CachePath = CachePath });
+    collectorOptions.UnlistedThreads = CrawlStateRepair.FindUnlistedThreads(cache, StoredKeys());
+    var tournament = new SmogonParser(cache, collectorOptions);
     var nameUserTranslation = await tournament.GetMatchesForUsers().ConfigureAwait(false);
 
     // write text directly to a file
@@ -193,4 +172,21 @@ finally
     Console.WriteLine(httpHandler.Statistics);
     // Closes the browser
     Common.HttpClient.Dispose();
+}
+
+// IDistributedCache cannot list its entries; the table of NeoSmart.Caching.Sqlite can.
+static List<string> StoredKeys()
+{
+    var keys = new List<string>();
+    using var connection = new SqliteConnection("Data Source=" + CachePath);
+    connection.Open();
+    using var command = connection.CreateCommand();
+    command.CommandText = "SELECT key FROM cache WHERE key LIKE $prefix";
+    command.Parameters.AddWithValue("$prefix", CrawlStateRepair.KeyPrefix + "%");
+    using var reader = command.ExecuteReader();
+    while (reader.Read())
+    {
+        keys.Add(reader.GetString(0));
+    }
+    return keys;
 }
