@@ -768,7 +768,7 @@ namespace TournamentParser.Tests
             _forum.Serve(_http);
             // The listing of Nov 26, 2026 with dates the parser cannot read, as the parser before then saw it.
             var listing = File.ReadAllText(Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures", "tournaments-listing-2026-11-26-excerpt.html"))
-                .Replace("timestamp=", "ts=");
+                .Replace("timestamp=", "ts=").Replace("datetime=", "dt=");
             if (crawledBefore)
             {
                 // A single page: only the stored threads tell that the forum is not empty.
@@ -1103,7 +1103,7 @@ namespace TournamentParser.Tests
             tour.Pages[2].Add(ReplayPost(1, "Cat", 99, Newest()));
             // The results of Nov 26, 2026 with dates the parser cannot read, as the parser before then saw them.
             _http.Map(TournamentsSearch, File.ReadAllText(Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures", "search-results-2026-11-26-excerpt.html"))
-                .Replace("timestamp=", "ts="));
+                .Replace("timestamp=", "ts=").Replace("datetime=", "dt="));
             var error = Assert.Throws<AggregateException>(() => Crawl())!;
             Assert.That(error.InnerException, Is.InstanceOf<UnexpectedPageException>());
             Assert.That(Requests, Is.EqualTo(new[] { FakeForum.IndexUrl, TournamentsSearch }), "no listing read");

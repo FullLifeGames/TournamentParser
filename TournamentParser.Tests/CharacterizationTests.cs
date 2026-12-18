@@ -899,6 +899,20 @@ namespace TournamentParser.Tests
         }
 
         [Test]
+        public void ThreadPageOf20261218_ReadsPostDatesWithoutTitles()
+        {
+            // Posts 1, 2 and 25 of the page, shortened. Post 25 is from 23:00:31 UTC and was edited at 23:01:33.
+            const string url = "https://www.smogon.com/forums/threads/smogon-premier-league-xviii-commencement-thread.3792422/";
+            var fake = new FakeHttpMessageHandler();
+            fake.Map(url, Fixture("spl-xviii-commencement-2026-12-18-excerpt.html"));
+            Common.HttpClient = new HttpClient(fake);
+
+            var result = new SmogonThreadScanner().AnalyzeTopic(url, CancellationToken.None).Result;
+
+            Assert.That(result?.LastPost, Is.EqualTo(new DateTime(2026, 12, 9, 18, 0, 0)));
+        }
+
+        [Test]
         public void ThreadPageOf20261126_ReadsAuthorsAndPostDates()
         {
             // Since Nov 26, 2026 a post has no data-author and its user link no data-user-id.
@@ -1111,9 +1125,16 @@ namespace TournamentParser.Tests
             "2026-12-07 03:34", TestName = "Post date since 2026-12-13, last week")]
         [TestCase("title=\"12:15 AM (5 years, 266 days, 8 hours, 33 minutes ago)\"><dynamic-time timestamp=\"1616386503\">Mar 22, 2021</dynamic-time>",
             "2021-03-22 00:15", TestName = "Post date since 2026-12-13, in summer time")]
+        [TestCase("datetime=\"2026-12-09T00:35:14Z\"><dynamic-time timestamp=\"1796776514\"></dynamic-time>",
+            "2026-12-08 19:35", TestName = "Post date since 2026-12-18")]
+        // Any one form is enough.
+        [TestCase("datetime=\"2026-12-09T00:35:14Z\">", "2026-12-08 19:35", TestName = "Post date only in datetime")]
+        [TestCase("datetime=\"2026-12-08T19:35:14-0500\">", "2026-12-08 19:35", TestName = "Post date only in datetime, with offset")]
+        [TestCase("data-timestamp=\"1796776514\">", "2026-12-08 19:35", TestName = "Post date only in data-timestamp")]
+        [TestCase("title=\"Dec 8, 2026 at 7:35 PM\">", "2026-12-08 19:35", TestName = "Post date only in the title")]
         public void SmogonPages_GetPostDate(string timeTag, string date)
         {
-            var line = "\t\t\t\t\t<time  class=\"u-dt\" dir=\"auto\" datetime=\"x\" " + timeTag + "</time>";
+            var line = "\t\t\t\t\t<time  class=\"u-dt\" dir=\"auto\" " + timeTag + "</time>";
             Assert.That(SmogonPages.IsPostDateLine(line), Is.True);
             Assert.That(SmogonPages.GetPostDate(line)?.ToString("yyyy-MM-dd HH:mm"), Is.EqualTo(date));
         }
@@ -1125,7 +1146,8 @@ namespace TournamentParser.Tests
         [TestCase("id=\"js-post-", "id=\"post-", "js-post-N", TestName = "Post without its id")]
         [TestCase("message-attribution--split", "message-attribution--new", "attribution header", TestName = "Post without the attribution header")]
         [TestCase("<time ", "<span ", "date", TestName = "Post without a date")]
-        [TestCase("<dynamic-time timestamp=", "<dynamic-time ts=", "date", TestName = "Post with a date the scanner can't read")]
+        [TestCase("<dynamic-time timestamp=", "<dynamic-time ts=", null, TestName = "Post with its date only in datetime")]
+        [TestCase("(?:datetime|timestamp)=", "x=", "date", TestName = "Post with a date the scanner can't read")]
         [TestCase("<quotable-text class=\"message-body\">", "<div class=\"message-body\">", "body", TestName = "Post without a known body")]
         [TestCase("</article>", "</div>", "single end", TestName = "Post without its end")]
         [TestCase("</quotable-text>", "</article></quotable-text>", "single end", TestName = "Post with two ends")]
@@ -1135,7 +1157,7 @@ namespace TournamentParser.Tests
             var post = new SyntheticPages.Post { Author = "Ann", UserId = 1, BodyLines = ["Ann vs Bob"] };
             var page = SyntheticPages.ThreadPage("Tour", [post, post]);
             var second = page.LastIndexOf("<article class=\"message js-post");
-            page = SmogonPages.BreakLines(marker == "" ? page : page[..second] + page[second..].Replace(marker, replacement));
+            page = SmogonPages.BreakLines(marker == "" ? page : page[..second] + Regex.Replace(page[second..], marker, replacement));
 
             if (missing == null)
             {
@@ -1152,7 +1174,7 @@ namespace TournamentParser.Tests
             var pages = Directory.GetFiles(Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures"), "*.html")
                 .Select(path => (Name: Path.GetFileName(path), Html: File.ReadAllText(path)))
                 .Where(page => SmogonPages.HasTemplate(page.Html, "thread_view") || SmogonPages.HasTemplate(page.Html, "thread_view_type_poll")).ToList();
-            Assert.That(pages, Has.Count.EqualTo(19));
+            Assert.That(pages, Has.Count.EqualTo(20));
             Assert.That(pages.Select(page => page.Name + ": " + SmogonPages.UnreadablePost(SmogonPages.BreakLines(page.Html))), Has.All.EndsWith(": "));
         }
 

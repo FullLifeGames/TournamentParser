@@ -260,8 +260,7 @@ namespace TournamentParser.ThreadScanner
             }
             else if (lineDataHandler.TimerHeader && SmogonPages.IsPostDateLine(line))
             {
-                // XenForo used to expose the post date via data-date-string; current markup
-                // only carries it in the <time> tag's title attribute.
+                // The first <time> tag after the header holds the post date, in whatever form Smogon sends it.
                 if (SmogonPages.GetPostDate(line) is DateTime postDate)
                 {
                     lineDataHandler.PostDate = postDate;

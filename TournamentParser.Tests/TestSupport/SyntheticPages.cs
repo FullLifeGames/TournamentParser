@@ -58,12 +58,11 @@ namespace TournamentParser.Tests.TestSupport
             return sb.ToString();
         }
 
-        /// <summary>A date ("Mar 22, 2021 at 12:15 AM") as Smogon marks it up since 2026-12-13: the title holds the time and the age.</summary>
+        /// <summary>A date ("Mar 22, 2021 at 12:15 AM") as Smogon marks it up since 2026-12-18: no title, an empty &lt;dynamic-time&gt;.</summary>
         public static string TimeTag(string cssClass, string dateTitle)
         {
-            var parts = dateTitle.Split(" at ");
             var timestamp = FakeForum.ToTimestamp(dateTitle);
-            return $"<time  class=\"{cssClass}\" dir=\"auto\" datetime=\"{System.DateTimeOffset.FromUnixTimeSeconds(timestamp):yyyy-MM-ddTHH:mm:ssZ}\" title=\"{parts[1]} (37 days, 17 hours, 57 minutes ago)\"><dynamic-time timestamp=\"{timestamp}\">{parts[0]}</dynamic-time></time>";
+            return $"<time  class=\"{cssClass}\" dir=\"auto\" datetime=\"{System.DateTimeOffset.FromUnixTimeSeconds(timestamp):yyyy-MM-ddTHH:mm:ssZ}\"><dynamic-time timestamp=\"{timestamp}\"></dynamic-time></time>";
         }
     }
 }
