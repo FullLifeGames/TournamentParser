@@ -218,7 +218,7 @@ namespace TournamentParser.Tests
         {
             // The results of Nov 26, 2026 with dates the parser cannot read, as the parser before then saw them; or a message.
             var html = reason.StartsWith("no search result")
-                ? Fixture("search-results-2026-11-26-excerpt.html").Replace("timestamp=", "ts=")
+                ? Fixture("search-results-2026-11-26-excerpt.html").Replace("timestamp=", "ts=").Replace("datetime=", "dt=")
                 : $"<html><body><div class=\"blockMessage\">{reason}</div></body></html>";
             var search = new PostSearch(_ => Task.FromResult(html));
 

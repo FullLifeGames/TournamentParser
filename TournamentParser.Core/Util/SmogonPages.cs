@@ -119,26 +119,34 @@ namespace TournamentParser.Util
         public static bool IsPostBodyStart(string line) =>
             line.Contains("<article class=\"message-body js-selectToQuote\">") || line.Contains("<quotable-text class=\"message-body\">");
 
-        [GeneratedRegex("<time\\b[^>]*?\\stitle=\"([^\"]*)\"")]
-        private static partial Regex PostDateRegex();
+        [GeneratedRegex("<time\\b")]
+        private static partial Regex TimeTagRegex();
+
+        [GeneratedRegex("\\G<time\\b[^>]*?\\stitle=\"([^\"]*)\"")]
+        private static partial Regex TimeTagTitleRegex();
 
         /// <summary>Whether the line holds the &lt;time&gt; tag that the scanner reads the post date from, after the attribution header.</summary>
-        public static bool IsPostDateLine(string line) => PostDateRegex().IsMatch(line);
+        public static bool IsPostDateLine(string line) => TimeTagRegex().IsMatch(line);
 
         /// <summary>
         /// The date of a <see cref="IsPostDateLine"/> line as Smogon shows it (see <see cref="ToDisplayTime"/>); null if none can
-        /// be read. Until 2026-12-12 the title held it ("MMM d, yyyy at h:mm tt"); since then that is so only for the newest
-        /// posts, other titles hold half of it and the age ("1:48 PM (37 days, 17 hours, 57 minutes ago)").
+        /// be read. It comes from the time of the tag (<see cref="GetTimestamp"/>), else from the title, which held the date
+        /// until 2026-12-12 ("MMM d, yyyy at h:mm tt") and is gone since 2026-12-18.
         /// </summary>
         public static DateTime? GetPostDate(string line)
         {
-            var time = PostDateRegex().Match(line);
-            var title = time.Groups[1].Value.Replace("at ", "");
-            if (DateTime.TryParseExact(title, "MMM d, yyyy h:mm tt", CultureInfo.GetCultureInfo("en-US"), DateTimeStyles.None, out var date))
+            var time = TimeTagRegex().Match(line);
+            if (!time.Success)
             {
-                return date;
+                return null;
             }
-            return GetTimestamp(line, time.Index) is long timestamp ? ToDisplayTime(timestamp) : null;
+            if (GetTimestamp(line, time.Index) is long timestamp)
+            {
+                return ToDisplayTime(timestamp);
+            }
+            var title = TimeTagTitleRegex().Match(line, time.Index).Groups[1].Value.Replace("at ", "");
+            return DateTime.TryParseExact(title, "MMM d, yyyy h:mm tt", CultureInfo.GetCultureInfo("en-US"), DateTimeStyles.None, out var date)
+                ? date : null;
         }
 
         private static readonly TimeZoneInfo DisplayTimeZone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
@@ -333,11 +341,24 @@ namespace TournamentParser.Util
         [GeneratedRegex("\\G<time\\b[^>]*?(?:\\sdata-timestamp=\"(\\d+)\"|>\\s*<dynamic-time\\b[^>]*?\\stimestamp=\"(\\d+)\")")]
         private static partial Regex TimeTagTimestampRegex();
 
-        /// <summary>The Unix time (seconds) of the &lt;time&gt; tag that starts at <paramref name="index"/>; null if it shows none.</summary>
+        // ISO 8601: UTC ("2026-12-09T00:35:14Z") since 2026-11-24, with the offset ("2021-03-22T00:15:03-0400") before.
+        [GeneratedRegex("\\G<time\\b[^>]*?\\sdatetime=\"([^\"]+)\"")]
+        private static partial Regex TimeTagDateTimeRegex();
+
+        /// <summary>
+        /// The Unix time (seconds) of the &lt;time&gt; tag that starts at <paramref name="index"/>, from its timestamp or else its
+        /// datetime attribute; null if it shows none.
+        /// </summary>
         public static long? GetTimestamp(string html, int index)
         {
             var match = TimeTagTimestampRegex().Match(html, index);
-            return match.Success ? long.Parse(match.Groups[match.Groups[1].Success ? 1 : 2].Value) : null;
+            if (match.Success)
+            {
+                return long.Parse(match.Groups[match.Groups[1].Success ? 1 : 2].Value);
+            }
+            var dateTime = TimeTagDateTimeRegex().Match(html, index);
+            return dateTime.Success && DateTimeOffset.TryParseExact(dateTime.Groups[1].Value, "yyyy-MM-dd'T'HH:mm:ssK",
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date.ToUnixTimeSeconds() : null;
         }
     }
 }
