@@ -234,9 +234,8 @@ namespace TournamentParser.Tests
         [Test]
         public async Task NotFound_KeepsStatusCode()
         {
-            var e = Assert.ThrowsAsync<HttpRequestException>(() => _client.GetStringAsync(_baseUrl + "missing"));
+            var e = await Assert.ThrowsAsync<HttpRequestException>(() => _client.GetStringAsync(_baseUrl + "missing"));
             Assert.That(e!.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
-            await Task.CompletedTask;
         }
 
         [Test]
@@ -256,18 +255,18 @@ namespace TournamentParser.Tests
         }
 
         [Test]
-        public void EndlessRedirects_EndAfterAFew_AndAreNotRetried()
+        public async Task EndlessRedirects_EndAfterAFew_AndAreNotRetried()
         {
-            HttpStatusCode? Status(HttpMessageHandler? inner)
+            async Task<HttpStatusCode?> Status(HttpMessageHandler? inner)
             {
                 _requests.Clear();
                 using var client = PoliteHttpMessageHandler.CreateClient(new PoliteHttpMessageHandler(new PoliteHttpOptions { MinDelay = TimeSpan.Zero }, inner));
-                return Assert.ThrowsAsync<HttpRequestException>(() => client.GetStringAsync(_baseUrl + "redirect-loop"))!.StatusCode;
+                return (await Assert.ThrowsAsync<HttpRequestException>(() => client.GetStringAsync(_baseUrl + "redirect-loop")))!.StatusCode;
             }
 
-            Assert.That(Status(null), Is.EqualTo(HttpStatusCode.SeeOther));
+            Assert.That(await Status(null), Is.EqualTo(HttpStatusCode.SeeOther));
             Assert.That(_requests, Has.Count.EqualTo(4));
-            Assert.That(Status(new PlaywrightHttpMessageHandler()), Is.EqualTo(HttpStatusCode.LoopDetected));
+            Assert.That(await Status(new PlaywrightHttpMessageHandler()), Is.EqualTo(HttpStatusCode.LoopDetected));
             Assert.That(_requests, Has.Count.EqualTo(20), "Chromium's own limit, once");
         }
 
@@ -326,9 +325,9 @@ namespace TournamentParser.Tests
         }
 
         [Test]
-        public void ConnectionError_IsHttpRequestException()
+        public async Task ConnectionError_IsHttpRequestException()
         {
-            Assert.ThrowsAsync<HttpRequestException>(() => _client.GetAsync($"http://localhost:{FreePort()}/"));
+            await Assert.ThrowsAsync<HttpRequestException>(() => _client.GetAsync($"http://localhost:{FreePort()}/"));
         }
 
         [Test]
